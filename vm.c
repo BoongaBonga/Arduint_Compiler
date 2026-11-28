@@ -632,6 +632,11 @@ static InterpretResult run(VM *vm) {
         runtimeError(vm, "Invalid pin number '%d'.", (int)pinVal.as.number);
         return INTERPRET_RUNTIME_ERROR;
       }
+      if ((int)pinVal.as.number <= 1) {
+        runtimeError(vm, "Cannot write to pins 0/1 since they are used to "
+                         "communicate with this device.");
+        break;
+      }
 
       PinNumber pinNum = (PinNumber)pinVal.as.number;
       PinPosition pin = pinNumToPos(pinNum);

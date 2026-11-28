@@ -2,7 +2,7 @@ SOURCE = chunk.c cmdLineFlags.c collection.c common.c debug.c errorHandling.c sc
 TARGET = arduint
 GCCFLAGS = -lwinmm
 FLAGS = -ds -dp -dv
-PORT = COM3
+PORT = COM4
 
 INPUTFILE = test.ardt
 

@@ -342,7 +342,8 @@ void *bufferSerialPort(void *arg) {
     pthread_mutex_lock(&commBuffMutex);
     // If the capacity is over halfway, OR the minimum time has elapsed, send
     // a COMMpacket
-    if (unix_time_ms_windows() >= lastPush + COMM_BUFFER_MAX_TIME ||
+    if ((unix_time_ms_windows() >= lastPush + COMM_BUFFER_MAX_TIME &&
+         commBuff.count > 0) ||
         commBuff.count >= COMM_BUFFER_SIZE / 2) {
       CommPacket packet;
       packet.packetHeader = PACKET_HEAD_ASYNC;
@@ -351,11 +352,11 @@ void *bufferSerialPort(void *arg) {
 
       uint8_t argArr[commBuff.count];
 
-      // Idk if this might fail someday
       ringBuffPopArr(&commBuff, commBuff.count, argArr);
 
       packet.args = argArr;
 
+      // And finally send it!
       sendCommPacket(commHandle, &packet);
       lastPush = unix_time_ms_windows();
     }
