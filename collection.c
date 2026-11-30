@@ -285,9 +285,9 @@ bool ringBuffPushArr(RingBuffer *buff, int length, const void *Src) {
 
 void ringBuffPop(RingBuffer *buff, void *Dest) {
   if (buff == NULL || buff->arr == NULL || buff->tail == NULL ||
-      buff->count == 0 || Dest == NULL)
+      buff->count == 0)
     return;
-  memcpy(Dest, buff->tail, buff->elementSize);
+  if (Dest != NULL) memcpy(Dest, buff->tail, buff->elementSize);
   buff->tail = (char *)buff->tail + buff->elementSize;
   if ((char *)buff->tail >=
       (char *)buff->arr + (size_t)buff->capacity * buff->elementSize)
@@ -297,7 +297,7 @@ void ringBuffPop(RingBuffer *buff, void *Dest) {
 
 void ringBuffPopArr(RingBuffer *buff, int length, void *Dest) {
   if (buff == NULL || buff->arr == NULL || buff->tail == NULL || length <= 0 ||
-      length > buff->count || Dest == NULL)
+      length > buff->count)
     return;
 
   int lenBeforeEnd =
@@ -307,15 +307,17 @@ void ringBuffPopArr(RingBuffer *buff, int length, void *Dest) {
   char *dest = (char *)Dest;
   char *end = (char *)buff->arr + (size_t)buff->capacity * buff->elementSize;
 
-  memcpy(dest, buff->tail, (size_t)firstAmount * buff->elementSize);
+  if (Dest != NULL)
+    memcpy(dest, buff->tail, (size_t)firstAmount * buff->elementSize);
   buff->tail = (char *)buff->tail + (size_t)firstAmount * buff->elementSize;
 
   if ((char *)buff->tail == end) buff->tail = buff->arr;
 
   int remainingAmount = length - firstAmount;
   if (remainingAmount > 0) {
-    memcpy(dest + (size_t)firstAmount * buff->elementSize, buff->tail,
-           (size_t)remainingAmount * buff->elementSize);
+    if (Dest != NULL)
+      memcpy(dest + (size_t)firstAmount * buff->elementSize, buff->tail,
+             (size_t)remainingAmount * buff->elementSize);
     buff->tail =
         (char *)buff->tail + (size_t)remainingAmount * buff->elementSize;
 

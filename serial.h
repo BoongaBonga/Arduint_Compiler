@@ -18,6 +18,9 @@
 #define GETCHAR_COM_ERROR -1
 #define GETCHAR_NO_DATA_RECEIVED -2
 
+#define ARDUINO_PACKET_EXECUTED 0xAA
+#define ARDUINO_PACKET_CORRUPTED 0xFF
+
 typedef enum {
   PACKET_HEAD_SYNC = (uint8_t)200,
   PACKET_HEAD_ASYNC = (uint8_t)201
@@ -63,6 +66,6 @@ bool commSendChar(HANDLE hComm, char character);
 /// @param hComm handle to serial port
 /// @param packet the packet to send
 /// @return whether the sending was succesfull
-bool sendCommPacket(HANDLE hComm, volatile CommPacket *packet);
+int sendCommPacket(HANDLE hComm, volatile CommPacket *packet);
 
 #endif

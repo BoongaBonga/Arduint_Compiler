@@ -19,8 +19,32 @@
 #include "vm.h"
 
 // Command values of serial commands
-#define SERIAL_COMMAND_PINMODE (uint8_t)0x01
-#define SERIAL_COMMAND_DWRITE (uint8_t)0x02
+typedef enum {
+  SERIAL_COMMAND_PINMODE = (uint8_t)0x01,
+  SERIAL_COMMAND_DWRITE = (uint8_t)0x02,
+  SERIAL_COMMAND_DREAD = (uint8_t)0x03,
+  SERIAL_COMMAND_A0READ = (uint8_t)0x04,
+  SERIAL_COMMAND_A1READ = (uint8_t)0x05,
+  SERIAL_COMMAND_A2READ = (uint8_t)0x06,
+  SERIAL_COMMAND_A3READ = (uint8_t)0x07,
+  SERIAL_COMMAND_A4READ = (uint8_t)0x08,
+  SERIAL_COMMAND_A5READ = (uint8_t)0x09,
+  SERIAL_COMMAND_A3WRITE = (uint8_t)0x0A,
+  SERIAL_COMMAND_A5WRITE = (uint8_t)0x0B,
+  SERIAL_COMMAND_A6WRITE = (uint8_t)0x0C,
+  SERIAL_COMMAND_A9WRITE = (uint8_t)0x0D,
+  SERIAL_COMMAND_A10WRITE = (uint8_t)0x0E,
+  SERIAL_COMMAND_A11WRITE = (uint8_t)0x0F,
+  SERIAL_COMMAND_MILLIS = (uint8_t)0x10,
+  SERIAL_COMMAND_MICROS = (uint8_t)0x11,
+  SERIAL_COMMAND_A3TOGGLEPWM = (uint8_t)0x12,
+  SERIAL_COMMAND_A5TOGGLEPWM = (uint8_t)0x13,
+  SERIAL_COMMAND_A6TOGGLEPWM = (uint8_t)0x14,
+  SERIAL_COMMAND_A9TOGGLEPWM = (uint8_t)0x15,
+  SERIAL_COMMAND_A10TOGGLEPWM = (uint8_t)0x16,
+  SERIAL_COMMAND_A11TOGGLEPWM = (uint8_t)0x17,
+  SERIAL_COMMAND_GET_TIME = (uint8_t)0x18,
+} SerialCommand;
 
 // Bitmasks for serial comm. codes
 #define SERMASK_DVALUE 7
@@ -711,9 +735,22 @@ static InterpretResult run(VM *vm) {
         return INTERPRET_RUNTIME_ERROR;
       END_TOO_LARGE_DELAY: //--------------------------------------------------
 
+        uint8_t opArr[5] = {
+            SERIAL_COMMAND_MILLIS,    (sleepTime >> 24) & 0xff,
+            (sleepTime >> 16) & 0xff, (sleepTime >> 8) & 0xff,
+            (sleepTime) & 0xff,
+        };
+        pushSerialCommands(5, opArr);
         Sleep(sleepTime);
       } else {
         // delay microseconds
+        uint32_t sleepTime = (uint32_t)time.as.number;
+        uint8_t opArr[5] = {
+            SERIAL_COMMAND_MICROS,    (sleepTime >> 24) & 0xff,
+            (sleepTime >> 16) & 0xff, (sleepTime >> 8) & 0xff,
+            (sleepTime) & 0xff,
+        };
+        pushSerialCommands(5, opArr);
         sleepMicros((uint64_t)time.as.number);
       }
       // continue execution

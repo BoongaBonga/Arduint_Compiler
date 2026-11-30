@@ -182,7 +182,7 @@ bool commSendChar(HANDLE hComm, char character) {
   return true;
 }
 
-bool sendCommPacket(HANDLE hComm, volatile CommPacket *packet) {
+int sendCommPacket(HANDLE hComm, volatile CommPacket *packet) {
   uint8_t *charArr = malloc(packet->argCount + PACKET_NON_ARG_BYTES);
   uint16_t checkSum = 0;
 
@@ -234,7 +234,7 @@ bool sendCommPacket(HANDLE hComm, volatile CommPacket *packet) {
   } else {
     FlushFileBuffers(hComm);
     free(charArr);
-    return true;
+    return checkSum;
   }
 }
 
@@ -333,18 +333,42 @@ void *bufferSerialPort(void *arg) {
   // Check if any serial commands have been pushed
   uint64_t lastPush = unix_time_ms_windows();
 
-  int arduinoBuffCount = 0;
-  uint8_t currentArduinoInstructions[ARDUINO_BUFFER_SIZE];
+  Vector arduinoPacketSizes = initVector(sizeof(int));
+  int arduinoBuff = 0;
 
   while (true) {
     // Firstly, check if the Arduino has sent an instruction complete cmd
+    uint16_t ardChar = commGetChar(commHandle);
+    if (ardChar == GETCHAR_COM_ERROR) {
+      defaultError("Error while reading byte from serial port.");
+      continue;
+    }
+    if (ardChar != GETCHAR_NO_DATA_RECEIVED) {
+      switch (ardChar) {
+      case ARDUINO_PACKET_EXECUTED: {
+        // Pop the backup info
+        int packetSize;
+        vecPop(&arduinoPacketSizes, &packetSize);
+        arduinoBuff -= packetSize;
+        break;
+      }
+      case ARDUINO_PACKET_CORRUPTED: {
+        // Report error
+        defaultError("Arduino received corrupted data. Execution might be "
+                     "unexpectedly hindered.");
+        break;
+      }
+      }
+    }
 
     pthread_mutex_lock(&commBuffMutex);
     // If the capacity is over halfway, OR the minimum time has elapsed, send
     // a COMMpacket
-    if ((unix_time_ms_windows() >= lastPush + COMM_BUFFER_MAX_TIME &&
-         commBuff.count > 0) ||
-        commBuff.count >= COMM_BUFFER_SIZE / 2) {
+    if ((arduinoBuff + commBuff.count + PACKET_NON_ARG_BYTES <=
+         ARDUINO_BUFFER_SIZE) &&
+        ((unix_time_ms_windows() >= lastPush + COMM_BUFFER_MAX_TIME &&
+          commBuff.count > 0) ||
+         commBuff.count >= COMM_BUFFER_SIZE / 2)) {
       CommPacket packet;
       packet.packetHeader = PACKET_HEAD_ASYNC;
       packet.id = packetIdCounter++;
@@ -356,9 +380,16 @@ void *bufferSerialPort(void *arg) {
 
       packet.args = argArr;
 
-      // And finally send it!
-      sendCommPacket(commHandle, &packet);
+      // send it!
+      int checkSum;
+      while (checkSum = sendCommPacket(commHandle, &packet) == false);
       lastPush = unix_time_ms_windows();
+
+      // And finally backup arduino buffer
+      // Backup starting point & size
+      int packetSize = packet.argCount + PACKET_NON_ARG_BYTES;
+      vecPush(&arduinoPacketSizes, &packetSize);
+      arduinoBuff += packetSize;
     }
     pthread_mutex_unlock(&commBuffMutex);
     Sleep(1);
