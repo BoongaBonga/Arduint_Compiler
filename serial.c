@@ -333,21 +333,24 @@ static void initializeSerial(bool silent) {
   Sleep(2000); // Wait 2 seconds for Arduino bootloader
 
   // Wait until 0xAA is received
+  uint64_t startTime = unix_time_ms_windows();
   while (keepRunning) {
     int16_t input = commGetChar(commHandle);
 
     if (input == GETCHAR_COM_ERROR) {
       defaultError("Error whilst trying to read serial input.");
       exit(READFILE_ERROR);
-    } else if (input == GETCHAR_NO_DATA_RECEIVED) {
-      continue;
-    }
-    if (input == 0xAA && checkPassword()) break;
+    } else if (input == GETCHAR_NO_DATA_RECEIVED &&
+               unix_time_ms_windows() - startTime < MAX_PW_DELAY) {
+      continue; // check for timeout, then flash
+    } else if (input == 0xAA && checkPassword())
+      break;
 
     // The Arduino probably does not have our VM installed.
-    defaultError("(0-0:0-0) %s[Warning]: Received unexpected byte during "
-                 "Arduino startup sequence: '%d'%s\n",
-                 COL_YELLOW, input, AC_NORMAL);
+    if (input != GETCHAR_NO_DATA_RECEIVED)
+      defaultError("(0-0:0-0) %s[Warning]: Received unexpected byte during "
+                   "Arduino startup sequence: '%d'%s\n",
+                   COL_YELLOW, input, AC_NORMAL);
     tryUploadingVM();
     break;
   }
