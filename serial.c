@@ -13,11 +13,15 @@
 #include "debug.h"
 #include "errorHandling.h"
 #include "serial.h"
+#include "uploader.h"
+
+const char ARDUINO_STARTUP_PW[] = "ArduintVM-JesusLovesYou";
 
 #define COMM_BUFFER_SIZE 1024
 #define ARDUINO_BUFFER_SIZE 256
 #define COMM_BUFFER_MAX_TIME 5                              // Milliseconds
 #define COMM_BUFFER_OUTPUT_FREQ 1000 / COMM_BUFFER_MAX_TIME // /s
+#define MAX_PW_DELAY 1000 // Max wait time for checking password [ms]
 
 typedef struct {
   pthread_t thread;
@@ -238,7 +242,73 @@ int sendCommPacket(HANDLE hComm, volatile CommPacket *packet) {
   }
 }
 
-static void initializeSerial() {
+static bool checkPassword() {
+  uint64_t startTime = unix_time_ms_windows();
+
+  for (int i = 0; i < sizeof(ARDUINO_STARTUP_PW) - 1; i++) {
+    char c;
+
+    while (true) {
+      uint16_t received = commGetChar(commHandle);
+      if (received == GETCHAR_NO_DATA_RECEIVED) {
+        // Prevent unlimited timeout
+        if (unix_time_ms_windows() - startTime > MAX_PW_DELAY) {
+          return false;
+        }
+        continue;
+      } else if (received == GETCHAR_COM_ERROR) {
+        defaultError("Error whilst trying to read serial input.");
+        exit(READFILE_ERROR);
+      } else {
+        c = (uint8_t)received;
+        break;
+      }
+    }
+
+    printf("received: %c\n", c);
+    if (c == *(ARDUINO_STARTUP_PW + i)) continue; // Correct char
+    else                                          // PW is incorrecty
+      return false;
+  }
+  return true;
+}
+
+static void initializeSerial(bool silent);
+
+static void tryUploadingVM() {
+  // Ask to upload my VM to Arduino
+  printf("%sConnected Arduino is not running Arduint VM.\nShould Arduint "
+         "VM be uploaded to Arduino?\n %s! Warning ! This will overwrite "
+         "the current saved program on the Arduino!%s [y/n]\n",
+         COL_YELLOW, COL_RED, AC_NORMAL);
+  char response = 'n';
+
+GET_RESPONSE:
+  scanf(" %c", &response);
+  if (response == 'n' || response == 'N') exit(0);
+  else if (response != 'y' && response != 'Y') {
+    printf("Unexpected response. Please enter either 'y' or 'n' "
+           "(yes/no).\n");
+    goto GET_RESPONSE;
+  }
+
+  // Upload VM with an AVRdude subprocess
+  // First close our serial handle
+  CloseHandle(commHandle);
+  printf("\nArduint VM is getting flashed to Arduino...");
+  if (uploadVm(cmdFlags.comPort)) {
+    printf("\r%sArduint VM has been succesfully flashed to Arduino!\n%sArduino "
+           "will now be reconnected...%s\n",
+           COL_GREEN, COL_YELLOW, AC_NORMAL);
+  } else {
+    printf("\r%sFailed to upload VM to Arduino. Exiting process.       %s",
+           COL_RED, AC_NORMAL);
+    exit(-1);
+  }
+  initializeSerial(true);
+}
+
+static void initializeSerial(bool silent) {
   commHandle = openHandle(cmdFlags.comPort);
 
   int result = configureDCB(commHandle);
@@ -265,19 +335,26 @@ static void initializeSerial() {
   // Wait until 0xAA is received
   while (keepRunning) {
     int16_t input = commGetChar(commHandle);
-    if (input == 0xAA) break;
+
     if (input == GETCHAR_COM_ERROR) {
       defaultError("Error whilst trying to read serial input.");
       exit(READFILE_ERROR);
+    } else if (input == GETCHAR_NO_DATA_RECEIVED) {
+      continue;
     }
-    if (input == GETCHAR_NO_DATA_RECEIVED) continue;
+    if (input == 0xAA && checkPassword()) break;
+
+    // The Arduino probably does not have our VM installed.
     defaultError("(0-0:0-0) %s[Warning]: Received unexpected byte during "
                  "Arduino startup sequence: '%d'%s\n",
                  COL_YELLOW, input, AC_NORMAL);
+    tryUploadingVM();
+    break;
   }
 
-  printf("%sConnected to Arduino! Ready to execute program.%s\n\n", COL_GREEN,
-         AC_NORMAL);
+  if (!silent)
+    printf("%sConnected to Arduino! Ready to execute program.%s\n\n", COL_GREEN,
+           AC_NORMAL);
 }
 
 BOOL WINAPI CtrlHandler(DWORD fdwCtrlType) {
@@ -398,7 +475,7 @@ void *bufferSerialPort(void *arg) {
 }
 
 void startupCommController(char *port) {
-  initializeSerial();
+  initializeSerial(false);
   commBuff = makeRingBuffer(sizeof(uint8_t), COMM_BUFFER_SIZE);
 
   pthread_create(&commHandler.thread, NULL, bufferSerialPort, NULL);

@@ -1,0 +1,3 @@
+101 RCDATA "C:\\Program Files\\avrdude\\avrdude.exe"
+102 RCDATA "C:\\Program Files\\avrdude\\avrdude.conf"
+103 RCDATA "main.hex"

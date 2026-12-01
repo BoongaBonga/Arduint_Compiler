@@ -1,4 +1,0 @@
-loop{
-  a = "haha"
-  delay 1s
-}
