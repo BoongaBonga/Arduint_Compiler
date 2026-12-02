@@ -18,7 +18,7 @@
 const char ARDUINO_STARTUP_PW[] = "ArduintVM-JesusLovesYou";
 
 #define COMM_BUFFER_SIZE 1024
-#define ARDUINO_BUFFER_SIZE 256
+#define ARDUINO_BUFFER_SIZE 255
 #define COMM_BUFFER_MAX_TIME 5                              // Milliseconds
 #define COMM_BUFFER_OUTPUT_FREQ 1000 / COMM_BUFFER_MAX_TIME // /s
 #define MAX_PW_DELAY 1000 // Max wait time for checking password [ms]

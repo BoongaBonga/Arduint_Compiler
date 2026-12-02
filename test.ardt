@@ -1,12 +1,6 @@
 loop{
-  for( i = 2; i < 14; i++){
-    print "setting pin " + i + " to HIGH"
-    setPin i to HIGH
-  }
+  setPin 13 to HIGH
   delay 1s
-  for( i = 2; i < 14; i++){
-    print "setting pin " + i + " to LOW"
-    setPin i to LOW
-  }
+  setPin 13 to LOW
   delay 2s
 }

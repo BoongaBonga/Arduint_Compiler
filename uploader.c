@@ -16,13 +16,6 @@ static bool extract_resource(int res_id, const char *out_path) {
   void *data = LockResource(loaded);
   if (!data) return false;
 
-  // Skip writing if the file is already extracted with the exact same size
-  WIN32_FILE_ATTRIBUTE_DATA attr;
-  if (GetFileAttributesExA(out_path, GetFileExInfoStandard, &attr) &&
-      attr.nFileSizeLow == size) {
-    return true;
-  }
-
   FILE *f = fopen(out_path, "wb");
   if (!f) return false;
   bool ok = (fwrite(data, 1, size, f) == size);
