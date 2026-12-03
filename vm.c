@@ -125,7 +125,7 @@ static void resetStack(VM *vm) {
 void initVM(VM *vm) {
   vm->objects = NULL;
   vm->strings = initTable();
-  vm->strings = initTable();
+  vm->definitions = initGenericTable(sizeof(Vector));
   vm->globals = initTable();
   vm->localCount = 0;
   resetStack(vm);
@@ -139,6 +139,12 @@ void initVM(VM *vm) {
 }
 
 void freeVM(VM *vm) {
+  for (int i = 0; i < vm->definitions.capacity; i++) {
+    GenericEntry *entry = &vm->definitions.entries[i];
+    if (entry->key != NULL) freeVector(entry->value);
+  }
+  freeGenericTable(&vm->definitions);
+
   freeObjects(vm->objects);
   freeTable(&vm->strings);
   freeTable(&vm->globals);
@@ -488,7 +494,7 @@ static InterpretResult run(VM *vm) {
       break;
     }
     case OP_DEFINE_GLOBAL:
-    case OP_SET_GLOBAL: {
+    case OP_SET_GLOBAL:    {
       Value identifierName = READ_CONSTANT_8();
       tableSet(&vm->globals, AS_OBJ_STRING(identifierName), peek(vm, 0));
       break;

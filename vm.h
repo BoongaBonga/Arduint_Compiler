@@ -73,6 +73,7 @@ typedef struct VM {
   Value stack[STACK_MAX];
   Value *stackTop;
 
+  GenericTable definitions;
   Table globals;
   Value locals[UINT8_COUNT];
   int localCount;

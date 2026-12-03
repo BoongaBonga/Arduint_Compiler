@@ -41,6 +41,7 @@ typedef struct {
   Table *stringPool;
   Table *globals;
   Table globalConstants;
+  Table declaredGlobals;
   Object *objects;
 
   Compiler compiler;

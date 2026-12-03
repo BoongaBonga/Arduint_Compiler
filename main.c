@@ -137,10 +137,6 @@ static void runREPL() {
     }
 
     InterpretResult result = interpret(&vm, line);
-    switch (result) {
-    case INTERPRET_COMPILE_ERROR:
-    case INTERPRET_RUNTIME_ERROR: freeVM(&vm); exit(result);
-    }
   }
 
   freeVM(&vm);

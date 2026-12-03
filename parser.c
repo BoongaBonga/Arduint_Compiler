@@ -74,8 +74,9 @@ void initParser(VM *vm, Parser *parser, Vector *tokens) {
   parser->stringPool = &vm->strings;
   parser->globals = &vm->globals;
   parser->globalConstants = initTable();
+  parser->declaredGlobals = initTable();
 
-  parser->objects = NULL;
+  parser->objects = vm->objects;
   initCompiler(parser, TYPE_SCRIPT);
 
   parser->breaksToPatch = initVector(sizeof(Vector));
@@ -84,6 +85,7 @@ void initParser(VM *vm, Parser *parser, Vector *tokens) {
 
 void freeParser(Parser *parser) {
   freeTable(&parser->globalConstants);
+  freeTable(&parser->declaredGlobals);
 
   for (int i = 0; i < parser->breaksToPatch.count; i++) {
     Vector *vec = (Vector *)vecGet(&parser->breaksToPatch, i);
@@ -360,7 +362,8 @@ static int resolveLocal(Compiler *compiler, Token *name) {
 static bool globalExists(Parser *parser, Token *name) {
   ObjString *identifierName = copyStringVal(&parser->objects, name->start,
                                             name->length, parser->stringPool);
-  return tableGet(parser->globals, identifierName, NULL);
+  return tableGet(parser->globals, identifierName, NULL) ||
+         tableGet(&parser->declaredGlobals, identifierName, NULL);
 }
 
 static uint16_t identifierConstant(Parser *parser, Token *name) {
@@ -455,6 +458,12 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign) {
   }
 
   if (canAssign && match(parser, TOKEN_EQUALS)) {
+    if (setOperation == OP_DEFINE_GLOBAL &&
+        parser->compiler.scopeDepth == 0) {
+      ObjString *identifierName = copyStringVal(
+          &parser->objects, name->start, name->length, parser->stringPool);
+      tableSet(&parser->declaredGlobals, identifierName, NULL_VAL);
+    }
     expression(parser);
     emitOps(parser, setOperation, (uint8_t)arg);
   } else if (canAssign && isAssignmentToken(peek(parser))) {

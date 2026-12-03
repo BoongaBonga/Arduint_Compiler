@@ -12,6 +12,7 @@
 #include "debug.h"
 #include "errorHandling.h"
 #include "scanner.h"
+#include "vm.h"
 
 static void defineStatement(Scanner *scanner);
 
@@ -20,28 +21,20 @@ static bool isAlphabetic(char c) {
 }
 static bool isNumeric(char c) { return ('0' <= c && c <= '9'); }
 
-void initScanner(Scanner *scanner, const char *source) {
+void initScanner(VM *vm, Scanner *scanner, const char *source) {
   scanner->start = source;
   scanner->current = source;
   scanner->origin = source;
   scanner->line = 1;
   scanner->lineStart = source;
   scanner->tokens = initVector(sizeof(Token));
-  scanner->definitions = initGenericTable(sizeof(Vector));
-  scanner->stringPool = initTable();
-  scanner->objects = NULL;
+  scanner->definitions = &vm->definitions;
+  scanner->stringPool = &vm->strings;
+  scanner->objects = vm->objects;
   scanner->hadError = false;
 }
 
-void freeScanner(Scanner *scanner) {
-  for (int i = 0; i < scanner->definitions.capacity; i++) {
-    GenericEntry *entry = &scanner->definitions.entries[i];
-    if (entry->key != NULL) freeVector(entry->value);
-  }
-  freeGenericTable(&scanner->definitions);
-  freeTable(&scanner->stringPool);
-  freeVector(&scanner->tokens);
-}
+void freeScanner(Scanner *scanner) { freeVector(&scanner->tokens); }
 
 static bool isAtEnd(Scanner *scanner) { return *scanner->current == '\0'; }
 /// @brief returns true if we're one char away from EOF
@@ -331,10 +324,10 @@ Token scanToken(Scanner *scanner, bool canBeDefinition) {
     Token id = identifier(scanner);
     if (!canBeDefinition || id.type != TOKEN_IDENTIFIER) return id;
     ObjString *name = copyStringVal(&scanner->objects, id.start, id.length,
-                                    &scanner->stringPool);
+                                    scanner->stringPool);
 
     Vector definition;
-    if (!genericTableGet(&scanner->definitions, name, &definition)) return id;
+    if (!genericTableGet(scanner->definitions, name, &definition)) return id;
 
     // Push the defined tokens instead
     for (int i = 0; i < definition.count - 1; i++) {
@@ -498,9 +491,9 @@ static void defineStatement(Scanner *scanner) {
 
     if (token.type == TOKEN_IDENTIFIER) {
       ObjString *referencedName = copyStringVal(
-          &scanner->objects, token.start, token.length, &scanner->stringPool);
+          &scanner->objects, token.start, token.length, scanner->stringPool);
       Vector referencedDefinition;
-      if (genericTableGet(&scanner->definitions, referencedName,
+      if (genericTableGet(scanner->definitions, referencedName,
                           &referencedDefinition)) {
         for (unsigned int i = 0; i < referencedDefinition.count; i++) {
           vecPush(&tokenVec, vecGet(&referencedDefinition, i));
@@ -514,8 +507,8 @@ static void defineStatement(Scanner *scanner) {
 
   // Make a new entry in the definition table
   ObjString *name = copyStringVal(&scanner->objects, token.start, token.length,
-                                  &scanner->stringPool);
-  genericTableSet(&scanner->definitions, name, &tokenVec);
+                                  scanner->stringPool);
+  genericTableSet(scanner->definitions, name, &tokenVec);
 }
 
 void scanTokens(Scanner *scanner) {
