@@ -86,10 +86,10 @@ typedef struct VM {
   bool needsArduino;
 } VM;
 
-void initVM(Parser *parser, VM *vm);
+void initVM(VM *vm);
 void freeVM(VM *vm);
 
-InterpretResult interpret(VM *vm, ObjFunction *function);
+InterpretResult interpret(VM *vm, const char *source);
 void push(VM *vm, Value value);
 Value pop(VM *vm);
 

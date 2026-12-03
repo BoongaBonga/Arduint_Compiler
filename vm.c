@@ -10,6 +10,7 @@
 
 #include "cmdLineFlags.h"
 #include "collection.h"
+#include "compiler.h"
 #include "debug.h"
 #include "errorHandling.h"
 #include "object.h"
@@ -120,23 +121,18 @@ static void resetStack(VM *vm) {
   vm->frameCount = 0;
 }
 
-void initVM(Parser *parser, VM *vm) {
+/// @brief Initialise the VM. Frees the parser after it's done.
+void initVM(VM *vm) {
   vm->objects = NULL;
   vm->strings = initTable();
-  tableAddAll(&parser->stringPool, &vm->strings);
-  // vm->globals = parser->globalStrings;
+  vm->strings = initTable();
   vm->globals = initTable();
   vm->localCount = 0;
   resetStack(vm);
 
+  vm->needsArduino = false;
   for (PinNumber p = PIN_D0; p < PIN_COUNT; p++) {
     vm->pinModes[p] = PINMODE_INPUT;
-  }
-
-  // Setup Arduino
-  vm->needsArduino = parser->needsArduino;
-  if (vm->needsArduino) {
-    startupCommController(cmdFlags.comPort);
   }
 
   printf("Program running. Press ctrl+C to safely quit.\n\n");
@@ -491,6 +487,7 @@ static InterpretResult run(VM *vm) {
       push(vm, val);
       break;
     }
+    case OP_DEFINE_GLOBAL:
     case OP_SET_GLOBAL: {
       Value identifierName = READ_CONSTANT_8();
       tableSet(&vm->globals, AS_OBJ_STRING(identifierName), peek(vm, 0));
@@ -735,22 +732,26 @@ static InterpretResult run(VM *vm) {
         return INTERPRET_RUNTIME_ERROR;
       END_TOO_LARGE_DELAY: //--------------------------------------------------
 
-        uint8_t opArr[5] = {
-            SERIAL_COMMAND_MILLIS,    (sleepTime >> 24) & 0xff,
-            (sleepTime >> 16) & 0xff, (sleepTime >> 8) & 0xff,
-            (sleepTime) & 0xff,
-        };
-        pushSerialCommands(5, opArr);
+        if (vm->needsArduino) {
+          uint8_t opArr[5] = {
+              SERIAL_COMMAND_MILLIS,    (sleepTime >> 24) & 0xff,
+              (sleepTime >> 16) & 0xff, (sleepTime >> 8) & 0xff,
+              (sleepTime) & 0xff,
+          };
+          pushSerialCommands(5, opArr);
+        }
         Sleep(sleepTime);
       } else {
         // delay microseconds
-        uint32_t sleepTime = (uint32_t)time.as.number;
-        uint8_t opArr[5] = {
-            SERIAL_COMMAND_MICROS,    (sleepTime >> 24) & 0xff,
-            (sleepTime >> 16) & 0xff, (sleepTime >> 8) & 0xff,
-            (sleepTime) & 0xff,
-        };
-        pushSerialCommands(5, opArr);
+        if (vm->needsArduino) {
+          uint32_t sleepTime = (uint32_t)time.as.number;
+          uint8_t opArr[5] = {
+              SERIAL_COMMAND_MICROS,    (sleepTime >> 24) & 0xff,
+              (sleepTime >> 16) & 0xff, (sleepTime >> 8) & 0xff,
+              (sleepTime) & 0xff,
+          };
+          pushSerialCommands(5, opArr);
+        }
         sleepMicros((uint64_t)time.as.number);
       }
       // continue execution
@@ -773,8 +774,17 @@ static InterpretResult run(VM *vm) {
 #undef CHECK_NUMBER
 }
 
-InterpretResult interpret(VM *vm, ObjFunction *function) {
+InterpretResult interpret(VM *vm, const char *source) {
+  ObjFunction *function = compile(vm, source);
+
   if (function == NULL) return INTERPRET_COMPILE_ERROR;
+
+  if (cmdFlags.mode != MODE_RUN) return INTERPRET_OK;
+
+  // Setup Arduino (if not already done)
+  if (vm->needsArduino) {
+    startupCommController(cmdFlags.comPort);
+  }
 
   push(vm, OBJECT_VAL(function));
   CallFrame *frame = &vm->frames[vm->frameCount++];
@@ -782,7 +792,11 @@ InterpretResult interpret(VM *vm, ObjFunction *function) {
   frame->ip = (uint8_t *)function->chunk->byteCode.arr;
   frame->slots = vm->stack;
 
-  return run(vm);
+  InterpretResult result = run(vm);
+
+  resetStack(vm);
+
+  return result;
 }
 
 #endif

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "chunk.h"
 #include "collection.h"
 #include "errorHandling.h"
 #include "memory.h"

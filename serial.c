@@ -15,8 +15,9 @@
 #include "serial.h"
 #include "uploader.h"
 
-const char ARDUINO_STARTUP_PW[] = "ArduintVM-JesusLovesYou";
+const char ARDUINO_STARTUP_PW[] = "ArduintVM_v2-JesusLovesYou";
 
+// ola
 #define COMM_BUFFER_SIZE 1024
 #define ARDUINO_BUFFER_SIZE 255
 #define COMM_BUFFER_MAX_TIME 5                              // Milliseconds
@@ -179,7 +180,7 @@ bool commSendChar(HANDLE hComm, char character) {
     fprintf(stderr,
             "(0-0:0-0) %s[Error]: Error in Writing Byte to Serial Port%s\n",
             COL_RED, AC_NORMAL);
-    return false;
+    exit(WRITEFILE_ERROR);
   }
 
   FlushFileBuffers(hComm);
@@ -234,7 +235,7 @@ int sendCommPacket(HANDLE hComm, volatile CommPacket *packet) {
             "(0-0:0-0) %s[Error]: Error in Writing Bytes to Serial Port\n%s",
             COL_RED, AC_NORMAL);
     free(charArr);
-    return false;
+    exit(WRITEFILE_ERROR);
   } else {
     FlushFileBuffers(hComm);
     free(charArr);
@@ -265,7 +266,6 @@ static bool checkPassword() {
       }
     }
 
-    printf("received: %c\n", c);
     if (c == *(ARDUINO_STARTUP_PW + i)) continue; // Correct char
     else                                          // PW is incorrecty
       return false;
@@ -281,6 +281,7 @@ static void tryUploadingVM() {
          "VM be uploaded to Arduino?\n %s! Warning ! This will overwrite "
          "the current saved program on the Arduino!%s [y/n]\n",
          COL_YELLOW, COL_RED, AC_NORMAL);
+  fflush(stdout);
   char response = 'n';
 
 GET_RESPONSE:
@@ -289,6 +290,7 @@ GET_RESPONSE:
   else if (response != 'y' && response != 'Y') {
     printf("Unexpected response. Please enter either 'y' or 'n' "
            "(yes/no).\n");
+    fflush(stdout);
     goto GET_RESPONSE;
   }
 
@@ -305,6 +307,7 @@ GET_RESPONSE:
            COL_RED, AC_NORMAL);
     exit(-1);
   }
+  fflush(stdout);
   initializeSerial(true);
 }
 
@@ -416,12 +419,12 @@ void *bufferSerialPort(void *arg) {
   Vector arduinoPacketSizes = initVector(sizeof(int));
   int arduinoBuff = 0;
 
-  while (true) {
+  while (keepRunning) {
     // Firstly, check if the Arduino has sent an instruction complete cmd
     uint16_t ardChar = commGetChar(commHandle);
     if (ardChar == GETCHAR_COM_ERROR) {
       defaultError("Error while reading byte from serial port.");
-      continue;
+      return NULL;
     }
     if (ardChar != GETCHAR_NO_DATA_RECEIVED) {
       switch (ardChar) {
@@ -477,18 +480,22 @@ void *bufferSerialPort(void *arg) {
   return NULL;
 }
 
-void startupCommController(char *port) {
+bool startupCommController(char *port) {
+  if (commHandle != INVALID_HANDLE_VALUE) return false;
+
   initializeSerial(false);
   commBuff = makeRingBuffer(sizeof(uint8_t), COMM_BUFFER_SIZE);
 
   pthread_create(&commHandler.thread, NULL, bufferSerialPort, NULL);
 
   SetConsoleCtrlHandler(CtrlHandler, TRUE);
+  return true;
 }
 
 void exitCommController() {
   CloseHandle(commHandle);
 
+  keepRunning = false;
   pthread_cancel(commHandler.thread);
   pthread_join(commHandler.thread, NULL);
   printf("\nCOM process has exited.\n");

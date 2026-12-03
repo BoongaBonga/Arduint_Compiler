@@ -3,11 +3,12 @@
 
 #include <stdbool.h>
 
-#include "chunk.h"
 #include "collection.h"
 #include "common.h"
 #include "object.h"
 #include "token.h"
+
+typedef struct VM VM;
 
 typedef struct {
   Token name;
@@ -37,14 +38,15 @@ typedef struct {
   bool isInLoop;
   bool needsArduino;
 
-  Table stringPool;
-  Table globalStrings;
+  Table *stringPool;
+  Table *globals;
+  Table globalConstants;
   Object *objects;
 
   Compiler compiler;
 } Parser;
 
-Parser initParser(Vector *tokens);
+void initParser(VM *vm, Parser *parser, Vector *tokens);
 void freeParser(Parser *parser);
 
 ObjFunction *parse(Parser *parser);

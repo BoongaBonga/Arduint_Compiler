@@ -7,7 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cmdLineFlags.h"
 #include "collection.h"
+#include "debug.h"
 #include "errorHandling.h"
 #include "scanner.h"
 
@@ -18,19 +20,17 @@ static bool isAlphabetic(char c) {
 }
 static bool isNumeric(char c) { return ('0' <= c && c <= '9'); }
 
-Scanner initScanner(const char *source) {
-  Scanner scanner;
-  scanner.start = source;
-  scanner.current = source;
-  scanner.origin = source;
-  scanner.line = 1;
-  scanner.lineStart = source;
-  scanner.tokens = initVector(sizeof(Token));
-  scanner.definitions = initGenericTable(sizeof(Vector));
-  scanner.stringPool = initTable();
-  scanner.objects = NULL;
-  scanner.hadError = false;
-  return scanner;
+void initScanner(Scanner *scanner, const char *source) {
+  scanner->start = source;
+  scanner->current = source;
+  scanner->origin = source;
+  scanner->line = 1;
+  scanner->lineStart = source;
+  scanner->tokens = initVector(sizeof(Token));
+  scanner->definitions = initGenericTable(sizeof(Vector));
+  scanner->stringPool = initTable();
+  scanner->objects = NULL;
+  scanner->hadError = false;
 }
 
 void freeScanner(Scanner *scanner) {
@@ -523,8 +523,10 @@ void scanTokens(Scanner *scanner) {
     Token token = scanToken(scanner, true);
     vecPush(&scanner->tokens, &token);
 
-    if (token.type == TOKEN_EOF) return;
+    if (token.type == TOKEN_EOF) break;
   }
+
+  if (cmdFlags.debugScanner) printTokens(&scanner->tokens);
 }
 
 #endif

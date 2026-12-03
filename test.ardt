@@ -1,6 +1,26 @@
-loop{
+define speed as 0.15
+define name as  + 12
+lowFactor = 1 - speed
+highFactor = 1 + speed
+
+delay 1s
+
+dt = 1000
+a = 0
+
+print "done"
+
+loop {
+  switch a {
+    case 0: dt *= lowFactor
+    case 1: dt *= highFactor
+  }
+  if dt < 10   then a = 1
+  if dt > 1000 then a = 0
+  print "dt = " + dt
+
   setPin 13 to HIGH
-  delay 1s
+  delay dt ms
   setPin 13 to LOW
-  delay 2s
+  delay dt ms
 }

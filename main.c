@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "cmdLineFlags.h"
 #include "collection.h"
@@ -9,6 +10,8 @@
 #include "parser.h"
 #include "scanner.h"
 #include "vm.h"
+
+char *source = NULL;
 
 static char *readFile(const char *path) {
   FILE *filePtr = fopen(path, "rb");
@@ -104,6 +107,45 @@ static void setCmdFlags(int argc, char *argv[]) {
   }
 }
 
+static void exitHandler() {
+  printf("Exiting...\n");
+  if (cmdFlags.path != NULL) free(source);
+}
+
+static void runFromFile() {
+  source = readFile(cmdFlags.path);
+
+  VM vm;
+  initVM(&vm);
+
+  InterpretResult result = interpret(&vm, source);
+
+  freeVM(&vm);
+}
+
+static void runREPL() {
+  VM vm;
+  initVM(&vm);
+
+  char line[1024];
+  for (;;) {
+    printf("> ");
+
+    if (!fgets(line, sizeof(line), stdin)) {
+      printf("\n");
+      break;
+    }
+
+    InterpretResult result = interpret(&vm, line);
+    switch (result) {
+    case INTERPRET_COMPILE_ERROR:
+    case INTERPRET_RUNTIME_ERROR: freeVM(&vm); exit(result);
+    }
+  }
+
+  freeVM(&vm);
+}
+
 int main(int argc, char *argv[]) {
   // Expect at least one argument, source.ardi and at most source, -ds and -dp
   if (argc < 2) {
@@ -116,34 +158,10 @@ int main(int argc, char *argv[]) {
   initCmdFlags();
   setCmdFlags(argc, argv);
 
-  // Then, we open the file and then start lexing
-  char *source = readFile(cmdFlags.path);
-
-  // Start lexing the file
-  Scanner scanner = initScanner(source);
-  scanTokens(&scanner);
-
-  // Optionally print tokens
-  if (cmdFlags.debugScanner) printTokens(&scanner.tokens);
-
-  // Parse the tokens & optionally print them
-  Parser parser = initParser(&scanner.tokens);
-  ObjFunction *program = parse(&parser);
-
   // Try running program
-  if (cmdFlags.mode == MODE_RUN && parser.isValidProgram && !scanner.hadError) {
-    VM vm;
-    initVM(&parser, &vm);
+  if (cmdFlags.path == NULL) runREPL();
+  else
+    runFromFile();
 
-    interpret(&vm, program);
-
-    printf("Exiting...");
-    freeVM(&vm);
-  }
-
-  // Close down
-  free(source);
-  freeScanner(&scanner);
-  freeParser(&parser);
   return 0;
 }

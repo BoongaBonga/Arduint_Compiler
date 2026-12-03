@@ -21,7 +21,7 @@ typedef struct {
 
 char *copySourceStr(const char *start, int length);
 
-Scanner initScanner(const char *source);
+void initScanner(Scanner *scanner, const char *source);
 
 void freeScanner(Scanner *scanner);
 

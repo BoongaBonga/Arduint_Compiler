@@ -12,7 +12,7 @@ void initCmdFlags() {
   cmdFlags.debugScanner = false;
   cmdFlags.debugVM = false;
   cmdFlags.mode = MODE_UNSET;
-  cmdFlags.path = "";
+  cmdFlags.path = NULL;
   cmdFlags.comPort[0] = '\0'; // Initialise to a length of 0
 }
 

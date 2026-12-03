@@ -1,4 +1,4 @@
-SOURCE = chunk.c cmdLineFlags.c collection.c common.c debug.c errorHandling.c memory.c object.c parser.c scanner.c serial.c uploader.c vm.c
+SOURCE = chunk.c cmdLineFlags.c collection.c common.c compiler.c debug.c errorHandling.c memory.c object.c parser.c scanner.c serial.c uploader.c vm.c
 OBJS = assets.o
 TARGET = arduint
 GCCFLAGS = -lwinmm
@@ -7,7 +7,7 @@ PORT = COM4
 
 INPUTFILE = test.ardt
 
-.PHONY: all clean run lex debug_lex debug_run updateVM
+.PHONY: all clean run lex repl debug_lex debug_run debug_repl updateVM
 
 all: ${TARGET}.exe
 
@@ -26,6 +26,9 @@ clean:
 run: ${TARGET}.exe
 	./${TARGET}.exe ${INPUTFILE} -mr -p ${PORT}
 
+repl: ${TARGET}.exe
+	./${TARGET}.exe -mr -p ${PORT}
+
 lex: ${TARGET}.exe
 	./${TARGET}.exe ${INPUTFILE} -ml
 
@@ -34,5 +37,8 @@ debug_lex: ${TARGET}.exe
 
 debug_run: ${TARGET}.exe
 	./${TARGET}.exe ${INPUTFILE} -mr -ds -dp -dv -p ${PORT}
+	
+debug_repl: ${TARGET}.exe
+	./${TARGET}.exe -mr -ds -dp -dv -p ${PORT}
 
 updateVM: all

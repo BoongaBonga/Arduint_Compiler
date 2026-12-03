@@ -62,29 +62,28 @@ static void initCompiler(Parser *parser, FunctionType type) {
   local->name.length = 0;
 }
 
-Parser initParser(Vector *tokens) {
-  Parser parser;
-  parser.currentIndex = 0;
-  parser.tokens = tokens;
+void initParser(VM *vm, Parser *parser, Vector *tokens) {
+  parser->currentIndex = 0;
+  parser->tokens = tokens;
 
-  parser.isValidProgram = true;
-  parser.hadError = false;
-  parser.isInLoop = false;
-  parser.needsArduino = false;
+  parser->isValidProgram = true;
+  parser->hadError = false;
+  parser->isInLoop = false;
+  parser->needsArduino = false;
 
-  parser.stringPool = initTable();
-  parser.globalStrings = initTable();
-  parser.objects = NULL;
-  initCompiler(&parser, TYPE_SCRIPT);
+  parser->stringPool = &vm->strings;
+  parser->globals = &vm->globals;
+  parser->globalConstants = initTable();
 
-  parser.breaksToPatch = initVector(sizeof(Vector));
-  parser.continueIndices = initVector(sizeof(int));
-  return parser;
+  parser->objects = NULL;
+  initCompiler(parser, TYPE_SCRIPT);
+
+  parser->breaksToPatch = initVector(sizeof(Vector));
+  parser->continueIndices = initVector(sizeof(int));
 }
 
 void freeParser(Parser *parser) {
-  freeTable(&parser->stringPool);
-  freeTable(&parser->globalStrings);
+  freeTable(&parser->globalConstants);
 
   for (int i = 0; i < parser->breaksToPatch.count; i++) {
     Vector *vec = (Vector *)vecGet(&parser->breaksToPatch, i);
@@ -360,27 +359,25 @@ static int resolveLocal(Compiler *compiler, Token *name) {
 
 static bool globalExists(Parser *parser, Token *name) {
   ObjString *identifierName = copyStringVal(&parser->objects, name->start,
-                                            name->length, &parser->stringPool);
-  return tableGet(&parser->globalStrings, identifierName, NULL);
+                                            name->length, parser->stringPool);
+  return tableGet(parser->globals, identifierName, NULL);
 }
 
 static uint16_t identifierConstant(Parser *parser, Token *name) {
-  // Check whether name is already in globals
   ObjString *identifierName = copyStringVal(&parser->objects, name->start,
-                                            name->length, &parser->stringPool);
+                                            name->length, parser->stringPool);
 
   Value value;
-  bool containsName = tableGet(&parser->globalStrings, identifierName, &value);
-  // if it is in globals, return that index
+  bool containsName =
+      tableGet(&parser->globalConstants, identifierName, &value);
   if (containsName) return (uint16_t)value.as.number;
 
-  // otherwise make one
   uint16_t index =
       writeConstant(currentChunk(parser), OBJECT_VAL(identifierName));
 
   value.type = VAL_NUMBER;
   value.as.number = (double)index;
-  tableSet(&parser->globalStrings, identifierName, value);
+  tableSet(&parser->globalConstants, identifierName, value);
   return index;
 }
 
@@ -428,7 +425,7 @@ static uint16_t parseVariable(Parser *parser) {
 static void defineVariable(Parser *parser, uint16_t global) {
   if (parser->compiler.scopeDepth > 0) return;
 
-  emitOp(parser, OP_DEFINE_GLOBAL);
+  emitOps(parser, OP_DEFINE_GLOBAL, (uint8_t)global);
 }
 
 static void namedVariable(Parser *parser, Token *name, bool canAssign) {
@@ -441,10 +438,11 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign) {
     setOperation = OP_SET_LOCAL;
   } else {
     // Otherwise, if a global exists / we're in global scope, use that.
-    if (globalExists(parser, name) || parser->compiler.scopeDepth == 0) {
+    bool exists = globalExists(parser, name);
+    if (exists || parser->compiler.scopeDepth == 0) {
       arg = identifierConstant(parser, name);
       getOperation = OP_GET_GLOBAL;
-      setOperation = OP_SET_GLOBAL;
+      setOperation = exists ? OP_SET_GLOBAL : OP_DEFINE_GLOBAL;
     } else {
       getOperation = OP_ERROR;
       if (peek(parser)->type != TOKEN_EQUALS) {
@@ -530,7 +528,7 @@ static void value(Parser *parser, Token *val) {
   }
   case TOKEN_STRING: {
     value = OBJECT_VAL(copyStringVal(&parser->objects, val->start + 1,
-                                     val->length - 2, &parser->stringPool));
+                                     val->length - 2, parser->stringPool));
     break;
   }
   default: {

@@ -14,6 +14,7 @@
 #define PURGECOMMBUF_ERROR 103
 #define SETTIMEOUT_ERROR 104
 #define READFILE_ERROR 105
+#define WRITEFILE_ERROR 106
 
 #define GETCHAR_COM_ERROR -1
 #define GETCHAR_NO_DATA_RECEIVED -2
@@ -39,7 +40,7 @@ typedef struct {
   HANDLE commHandle;
 } CommController;
 
-void startupCommController(char *port);
+bool startupCommController(char *port);
 void exitCommController();
 void pushSerialCommand(uint8_t op);
 void pushSerialCommands(int amount, const uint8_t *opList);
