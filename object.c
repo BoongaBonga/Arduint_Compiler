@@ -18,7 +18,7 @@
 
 static Object *allocateObject(Object **objs, size_t size, ObjType type) {
   Object *object = (Object *)reallocate(NULL, 0, size);
-  object->type = OBJ_STRING;
+  object->type = type;
   object->next = *objs;
   *objs = object;
   return object;

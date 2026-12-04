@@ -17,7 +17,9 @@ typedef struct {
 
 typedef enum { TYPE_FUNCTION, TYPE_SCRIPT } FunctionType;
 
-typedef struct {
+typedef struct Compiler {
+  struct Compiler *enclosing;
+
   FunctionType type;
   ObjFunction *function;
 
@@ -44,7 +46,8 @@ typedef struct {
   Table declaredGlobals;
   Object *objects;
 
-  Compiler compiler;
+  Compiler rootCompiler;
+  Compiler *currentCompiler;
 } Parser;
 
 void initParser(VM *vm, Parser *parser, Vector *tokens);

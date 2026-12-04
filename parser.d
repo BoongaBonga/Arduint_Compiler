@@ -1,17 +1,18 @@
 parser.o: parser.c chunk.h collection.h memory.h object.h value.h \
- cmdLineFlags.h debug.h token.h errorHandling.h parser.h common.h \
- scanner.h vm.h serial.h
+ cmdLineFlags.h compiler.h vm.h parser.h common.h token.h serial.h \
+ debug.h errorHandling.h scanner.h
 chunk.h:
 collection.h:
 memory.h:
 object.h:
 value.h:
 cmdLineFlags.h:
-debug.h:
-token.h:
-errorHandling.h:
+compiler.h:
+vm.h:
 parser.h:
 common.h:
-scanner.h:
-vm.h:
+token.h:
 serial.h:
+debug.h:
+errorHandling.h:
+scanner.h:

@@ -68,6 +68,7 @@ void runtimeError(VM *vm, const char *message, ...) {
   vfprintf(stderr, message, args);
   fprintf(stderr, "%s\n", AC_NORMAL);
   va_end(args);
+  fflush(stderr);
 }
 
 #endif

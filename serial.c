@@ -333,6 +333,7 @@ static void initializeSerial(bool silent) {
 
   printf("\n%sSerial initialized on PC. Waiting for Arduino reboot...%s\n",
          COL_YELLOW, AC_NORMAL);
+  fflush(stdout);
   Sleep(2000); // Wait 2 seconds for Arduino bootloader
 
   // Wait until 0xAA is received
@@ -361,6 +362,7 @@ static void initializeSerial(bool silent) {
   if (!silent)
     printf("%sConnected to Arduino! Ready to execute program.%s\n\n", COL_GREEN,
            AC_NORMAL);
+  fflush(stdout);
 }
 
 BOOL WINAPI CtrlHandler(DWORD fdwCtrlType) {

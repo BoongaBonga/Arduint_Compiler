@@ -8,6 +8,7 @@
 #include "chunk.h"
 #include "cmdLineFlags.h"
 #include "collection.h"
+#include "compiler.h"
 #include "debug.h"
 #include "errorHandling.h"
 #include "object.h"
@@ -49,53 +50,9 @@ typedef struct {
 
 extern const char *lexemes;
 
-static void initCompiler(Parser *parser, FunctionType type) {
-  parser->compiler.function = NULL;
-  parser->compiler.type = type;
-  parser->compiler.localCount = 0;
-  parser->compiler.scopeDepth = 0;
-  parser->compiler.function = newFunction(&parser->objects);
-
-  Local *local = &parser->compiler.locals[parser->compiler.localCount++];
-  local->depth = 0;
-  local->name.start = "";
-  local->name.length = 0;
+Chunk *currentChunk(Parser *parser) {
+  return parser->currentCompiler->function->chunk;
 }
-
-void initParser(VM *vm, Parser *parser, Vector *tokens) {
-  parser->currentIndex = 0;
-  parser->tokens = tokens;
-
-  parser->isValidProgram = true;
-  parser->hadError = false;
-  parser->isInLoop = false;
-  parser->needsArduino = false;
-
-  parser->stringPool = &vm->strings;
-  parser->globals = &vm->globals;
-  parser->globalConstants = initTable();
-  parser->declaredGlobals = initTable();
-
-  parser->objects = vm->objects;
-  initCompiler(parser, TYPE_SCRIPT);
-
-  parser->breaksToPatch = initVector(sizeof(Vector));
-  parser->continueIndices = initVector(sizeof(int));
-}
-
-void freeParser(Parser *parser) {
-  freeTable(&parser->globalConstants);
-  freeTable(&parser->declaredGlobals);
-
-  for (int i = 0; i < parser->breaksToPatch.count; i++) {
-    Vector *vec = (Vector *)vecGet(&parser->breaksToPatch, i);
-    freeVector(vec);
-  }
-  freeVector(&parser->breaksToPatch);
-  freeVector(&parser->continueIndices);
-}
-
-Chunk *currentChunk(Parser *parser) { return parser->compiler.function->chunk; }
 
 static Token *peek(Parser *parser) {
   return vecGet(parser->tokens, parser->currentIndex);
@@ -112,6 +69,18 @@ static Token *previousNonNewline(Parser *parser) {
     if (token->type != TOKEN_NEWLINE) return token;
   }
   return peek(parser);
+}
+
+static void emitOp(Parser *parser, OpCode op) {
+  writeOperation(currentChunk(parser), (uint8_t)op);
+  pushLine(currentChunk(parser), previousNonNewline(parser)->line);
+}
+static void emitOps(Parser *parser, OpCode op1, OpCode op2) {
+  writeOperation(currentChunk(parser), op1);
+  writeOperation(currentChunk(parser), op2);
+  int line = previousNonNewline(parser)->line;
+  pushLine(currentChunk(parser), line);
+  pushLine(currentChunk(parser), line);
 }
 
 static Token *peekBehind(Parser *parser, int offset) {
@@ -140,6 +109,11 @@ static void skipWhiteSpace(Parser *parser) {
 static void parserErrorState(Parser *parser) {
   parser->isValidProgram = false;
   parser->hadError = true;
+}
+
+static void errorAtCurrent(Parser *parser, const char *message) {
+  parserErrorState(parser);
+  errorFromToken(peek(parser), message);
 }
 
 static bool consume(Parser *parser, TokenKind expected, Token *errorStart,
@@ -176,16 +150,77 @@ static void skipToNewline(Parser *parser) {
     next(parser);
 }
 
-static void emitOp(Parser *parser, OpCode op) {
-  writeOperation(currentChunk(parser), (uint8_t)op);
-  pushLine(currentChunk(parser), previousNonNewline(parser)->line);
+static void initCompiler(Parser *parser, Compiler *compiler,
+                         FunctionType type) {
+  compiler->enclosing = parser->currentCompiler;
+
+  compiler->function = NULL;
+  compiler->type = type;
+  compiler->localCount = 0;
+  compiler->scopeDepth = 0;
+  compiler->function = newFunction(&parser->objects);
+
+  parser->currentCompiler = compiler;
+  if (type != TYPE_SCRIPT) {
+    parser->currentCompiler->function->name =
+        copyStringVal(&parser->objects, previous(parser)->start,
+                      previous(parser)->length, parser->stringPool);
+  }
+
+  Local *local = &compiler->locals[compiler->localCount++];
+  local->depth = 0;
+  local->name.start = "";
+  local->name.length = 0;
 }
-static void emitOps(Parser *parser, OpCode op1, OpCode op2) {
-  writeOperation(currentChunk(parser), op1);
-  writeOperation(currentChunk(parser), op2);
-  int line = previousNonNewline(parser)->line;
-  pushLine(currentChunk(parser), line);
-  pushLine(currentChunk(parser), line);
+
+static ObjFunction *endCompiler(Parser *parser) {
+  emitOp(parser, OP_RETURN);
+
+  Compiler *current = parser->currentCompiler;
+  ObjFunction *function = current->function;
+
+  if (cmdFlags.debugParser && parser->isValidProgram) {
+    printChunk(currentChunk(parser),
+               function->name != NULL ? function->name->chars : "<script>");
+  }
+
+  parser->currentCompiler = current->enclosing;
+  return function;
+}
+
+void initParser(VM *vm, Parser *parser, Vector *tokens) {
+  parser->currentIndex = 0;
+  parser->tokens = tokens;
+
+  parser->isValidProgram = true;
+  parser->hadError = false;
+  parser->isInLoop = false;
+  parser->needsArduino = false;
+
+  parser->stringPool = &vm->strings;
+  parser->globals = &vm->globals;
+  parser->globalConstants = initTable();
+  parser->declaredGlobals = initTable();
+
+  parser->objects = vm->objects;
+
+  parser->currentCompiler = NULL;
+  initCompiler(parser, &parser->rootCompiler, TYPE_SCRIPT);
+
+  parser->breaksToPatch = initVector(sizeof(Vector));
+  parser->continueIndices = initVector(sizeof(int));
+}
+
+void freeParser(Parser *parser) {
+  freeTable(&parser->globalConstants);
+  freeTable(&parser->declaredGlobals);
+
+  for (int i = 0; i < parser->breaksToPatch.count; i++) {
+    Vector *vec = (Vector *)vecGet(&parser->breaksToPatch, i);
+    freeVector(vec);
+  }
+  freeVector(&parser->breaksToPatch);
+  freeVector(&parser->continueIndices);
 }
 
 static void emitLoop(Parser *parser, int loopStart, Token *loopToken) {
@@ -211,8 +246,7 @@ static void patchJump(Parser *parser, int offset) {
   int jump = currentChunk(parser)->byteCode.count - offset - 2;
 
   if (jump > UINT16_MAX) {
-    errorFromToken(peek(parser), "Too much code to jump over.");
-    parserErrorState(parser);
+    errorAtCurrent(parser, "Too much code to jump over.");
   }
 
   *(uint8_t *)vecGet(&currentChunk(parser)->byteCode, offset) =
@@ -301,15 +335,18 @@ static uint8_t getOp(TokenKind type, Position pos) {
   return tokenOps[type][pos];
 }
 
-static void beginScope(Parser *parser) { parser->compiler.scopeDepth++; }
+static void beginScope(Parser *parser) {
+  parser->currentCompiler->scopeDepth++;
+}
 static void endScope(Parser *parser) {
-  parser->compiler.scopeDepth--;
+  parser->currentCompiler->scopeDepth--;
 
-  while (parser->compiler.localCount > 0 &&
-         parser->compiler.locals[parser->compiler.localCount - 1].depth >
-             parser->compiler.scopeDepth) {
+  while (
+      parser->currentCompiler->localCount > 0 &&
+      parser->currentCompiler->locals[parser->currentCompiler->localCount - 1]
+              .depth > parser->currentCompiler->scopeDepth) {
     emitOp(parser, OP_POP);
-    parser->compiler.localCount--;
+    parser->currentCompiler->localCount--;
   }
 }
 
@@ -348,10 +385,15 @@ static bool identifiersEqual(Token *a, Token *b) {
   return memcmp(a->start, b->start, a->length) == 0;
 }
 
-static int resolveLocal(Compiler *compiler, Token *name) {
+static int resolveLocal(Parser *parser, Compiler *compiler, Token *name) {
   for (int i = compiler->localCount - 1; i >= 0; i--) {
     Local *local = &compiler->locals[i];
     if (identifiersEqual(name, &local->name)) {
+      if (local->depth == -1) {
+        errorFromToken(name,
+                       "Can't read local variable in it's own initialiser.");
+        parserErrorState(parser);
+      }
       return i;
     }
   }
@@ -385,25 +427,27 @@ static uint16_t identifierConstant(Parser *parser, Token *name) {
 }
 
 static void addLocal(Parser *parser, Token name) {
-  if (parser->compiler.localCount == UINT8_COUNT) {
+  if (parser->currentCompiler->localCount == UINT8_COUNT) {
     errorFromToken(previous(parser), "Too many local variables in one block.");
     parserErrorState(parser);
     return;
   }
 
-  Local *local = &parser->compiler.locals[parser->compiler.localCount++];
+  Local *local =
+      &parser->currentCompiler->locals[parser->currentCompiler->localCount++];
   local->name = name;
-  local->depth = parser->compiler.scopeDepth;
+  local->depth = -1;
 }
 
 static void declareVariable(Parser *parser) {
-  if (parser->compiler.scopeDepth == 0) return;
+  if (parser->currentCompiler->scopeDepth == 0) return;
 
   Token *name = previous(parser);
 
-  for (int i = parser->compiler.localCount - 1; i >= 0; i--) {
-    Local *local = &parser->compiler.locals[i];
-    if (local->depth != -1 && local->depth < parser->compiler.scopeDepth) {
+  for (int i = parser->currentCompiler->localCount - 1; i >= 0; i--) {
+    Local *local = &parser->currentCompiler->locals[i];
+    if (local->depth != -1 &&
+        local->depth < parser->currentCompiler->scopeDepth) {
       break;
     }
 
@@ -416,24 +460,38 @@ static void declareVariable(Parser *parser) {
   addLocal(parser, *name);
 }
 
+/// @brief Parses a variable (identifier should have been consumed before this)
+/// @param parser
+/// @return constant index of the variable
 static uint16_t parseVariable(Parser *parser) {
   // consume(parser, TOKEN_IDENTIFIER, peek(parser), errorMessage);
 
   declareVariable(parser);
-  if (parser->compiler.scopeDepth > 0)
-    return (uint16_t)(parser->compiler.localCount - 1);
+  if (parser->currentCompiler->scopeDepth > 0)
+    return (uint16_t)(parser->currentCompiler->localCount - 1);
   return identifierConstant(parser, previous(parser));
 }
 
+static void markInitialised(Parser *parser) {
+  // Globals can be accessed without being initialised
+  if (parser->currentCompiler->scopeDepth == 0) return;
+  parser->currentCompiler->locals[parser->currentCompiler->localCount - 1]
+      .depth = parser->currentCompiler->scopeDepth;
+}
+
 static void defineVariable(Parser *parser, uint16_t global) {
-  if (parser->compiler.scopeDepth > 0) return;
+  if (parser->currentCompiler->scopeDepth > 0) {
+    markInitialised(parser);
+    return;
+  }
 
   emitOps(parser, OP_DEFINE_GLOBAL, (uint8_t)global);
 }
 
 static void namedVariable(Parser *parser, Token *name, bool canAssign) {
   uint16_t getOperation, setOperation;
-  int arg = resolveLocal(&parser->compiler, name);
+  int arg = resolveLocal(parser, parser->currentCompiler, name);
+  Token *prefixOperator = peekBehind(parser, 2);
 
   // If a local exists, use it
   if (arg != -1) {
@@ -442,11 +500,14 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign) {
   } else {
     // Otherwise, if a global exists / we're in global scope, use that.
     bool exists = globalExists(parser, name);
-    if (exists || parser->compiler.scopeDepth == 0) {
+    if (exists || parser->currentCompiler->scopeDepth == 0) {
+      // If we're in global scope, (or the global alr exists), allow access
+      // whether it exists already or not.
       arg = identifierConstant(parser, name);
       getOperation = OP_GET_GLOBAL;
       setOperation = exists ? OP_SET_GLOBAL : OP_DEFINE_GLOBAL;
     } else {
+      // But if we're trying to read an undeclared variable, report an error.
       getOperation = OP_ERROR;
       if (peek(parser)->type != TOKEN_EQUALS) {
         errorFromToken(name, "Cannot read from an undeclared variable.");
@@ -459,7 +520,7 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign) {
 
   if (canAssign && match(parser, TOKEN_EQUALS)) {
     if (setOperation == OP_DEFINE_GLOBAL &&
-        parser->compiler.scopeDepth == 0) {
+        parser->currentCompiler->scopeDepth == 0) {
       ObjString *identifierName = copyStringVal(
           &parser->objects, name->start, name->length, parser->stringPool);
       tableSet(&parser->declaredGlobals, identifierName, NULL_VAL);
@@ -476,10 +537,11 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign) {
 
     emitOp(parser, getOp(op, INFIX));
     emitOps(parser, setOperation, (uint8_t)arg);
-  } else if (peekBehind(parser, 2)->type == TOKEN_PLUS_PLUS ||
-             peekBehind(parser, 2)->type == TOKEN_MINUS_MINUS) {
+  } else if (prefixOperator != NULL &&
+             (prefixOperator->type == TOKEN_PLUS_PLUS ||
+              prefixOperator->type == TOKEN_MINUS_MINUS)) {
     // Get var -> add 1 -> set var
-    TokenKind op = peekBehind(parser, 2)->type;
+    TokenKind op = prefixOperator->type;
     emitOps(parser, getOperation, (uint8_t)arg);
     emitOps(parser, OP_PUSH_1, getOp(op, PREFIX));
     emitOps(parser, setOperation, (uint8_t)arg);
@@ -676,7 +738,6 @@ static int prefix(Parser *parser, Token *current, int minBp) {
   default: {
     // Report error and try parsing the next token
     errorUnexpectedToken(parser, current);
-    parserErrorState(parser);
     return -1;
   }
   }
@@ -771,8 +832,7 @@ static void expressionBp(Parser *parser, int minBp) {
   bool canAssign = minBp <= PREC_ASSIGN;
   if (!canAssign && isAssignmentToken(peek(parser))) {
     // Reuse the current token at the start of the expression
-    errorFromToken(peek(parser), "Invalid assignment target.");
-    parserErrorState(parser);
+    errorAtCurrent(parser, "Invalid assignment target.");
     next(parser);
   }
   return;
@@ -782,10 +842,10 @@ static void expressionBp(Parser *parser, int minBp) {
 /// if you are allowed to pop the value later, false if you can't.
 /// @param parser parser to parse with
 static bool expression(Parser *parser) {
-  int localCount = parser->compiler.localCount;
+  int localCount = parser->currentCompiler->localCount;
   expressionBp(parser, 0);
   // If # of locals is the same, you can pop the result.
-  return parser->compiler.localCount == localCount;
+  return parser->currentCompiler->localCount == localCount;
 }
 
 //____________________________________________
@@ -811,6 +871,51 @@ static void block(Parser *parser) {
 
   consume(parser, TOKEN_RIGHT_SQUIGGLY_BRACKET, peek(parser),
           "Excpect '}' after a block.");
+}
+
+static void function(Parser *parser, FunctionType type) {
+  Compiler compiler;
+  initCompiler(parser, &compiler, type);
+  beginScope(parser); // No need for endScope(), compiler exits once fn is done
+
+  consume(parser, TOKEN_LEFT_ROUND_BRACKET, peek(parser),
+          "Expect '(' after function name.");
+
+  if (!check(parser, TOKEN_RIGHT_ROUND_BRACKET)) {
+    Compiler *current = parser->currentCompiler;
+    do {
+      current->function->arity++;
+      if (current->function->arity > 255) {
+        errorAtCurrent(parser, "Can't have more than 255 parameters.");
+      }
+
+      consume(parser, TOKEN_IDENTIFIER, peek(parser), "Expect parameter name.");
+      uint16_t constant = parseVariable(parser);
+      defineVariable(parser, constant);
+    } while (match(parser, TOKEN_COMMA));
+  }
+
+  consume(parser, TOKEN_RIGHT_ROUND_BRACKET, peek(parser),
+          "Expect ')' after function parameters.");
+  block(parser); // Consumes the '{'
+
+  // Get the compiled function and revert to old function
+  ObjFunction *function = endCompiler(parser);
+
+  uint16_t constant = writeConstant(currentChunk(parser), OBJECT_VAL(function));
+  emit8or16bytes(parser, constant, OP_CONSTANT_8, OP_CONSTANT_16);
+}
+
+static void functionDeclaration(Parser *parser) {
+  consume(parser, TOKEN_IDENTIFIER, peek(parser), "Expect function name.");
+  uint16_t global = parseVariable(parser); // Parse name
+  // Initialise function so that even local functions can be recursive
+  markInitialised(parser);
+
+  // Leaves function object on top of the stack
+  function(parser, TYPE_FUNCTION);
+  // Store the function (stacktop) inside of our global
+  defineVariable(parser, global);
 }
 
 static void setPinStatement(Parser *parser) {
@@ -1152,8 +1257,9 @@ static void synchronize(Parser *parser) {
     case TOKEN_SETPIN:
     case TOKEN_READPIN:
     case TOKEN_DELAY:
-    case TOKEN_LEFT_SQUIGGLY_BRACKET: return; // Found new statement start
-    default:                          next(parser); continue;
+    case TOKEN_LEFT_SQUIGGLY_BRACKET:
+    case TOKEN_RIGHT_SQUIGGLY_BRACKET: return; // Found new statement start
+    default:                           next(parser); continue;
     }
   }
   skipWhiteSpace(parser);
@@ -1194,7 +1300,11 @@ static void statement(Parser *parser) {
 }
 
 static void declaration(Parser *parser) {
-  statement(parser);
+  if (match(parser, TOKEN_FUNCTION)) {
+    functionDeclaration(parser);
+  } else {
+    statement(parser);
+  }
   if (parser->hadError) {
     synchronize(parser);
   }
@@ -1205,18 +1315,12 @@ static void program(Parser *parser) {
     if (peek(parser)->type == TOKEN_EOF) break;
     declaration(parser);
   }
-  emitOp(parser, OP_RETURN);
 }
 
 ObjFunction *parse(Parser *parser) {
   program(parser);
 
-  ObjFunction *function = parser->compiler.function;
-
-  if (cmdFlags.debugParser && parser->isValidProgram) {
-    printChunk(currentChunk(parser),
-               function->name != NULL ? function->name->chars : "<script>");
-  }
+  ObjFunction *function = endCompiler(parser);
 
   return function;
 }

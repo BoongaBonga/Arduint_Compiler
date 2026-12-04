@@ -130,6 +130,7 @@ static void runREPL() {
   char line[1024];
   for (;;) {
     printf("> ");
+    fflush(stdout);
 
     if (!fgets(line, sizeof(line), stdin)) {
       printf("\n");
@@ -137,6 +138,7 @@ static void runREPL() {
     }
 
     InterpretResult result = interpret(&vm, line);
+    fflush(stdout);
   }
 
   freeVM(&vm);
