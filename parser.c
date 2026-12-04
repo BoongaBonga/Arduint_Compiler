@@ -199,7 +199,6 @@ void initParser(VM *vm, Parser *parser, Vector *tokens) {
 
   parser->stringPool = &vm->strings;
   parser->globals = &vm->globals;
-  parser->globalConstants = initTable();
   parser->declaredGlobals = initTable();
 
   parser->objects = vm->objects;
@@ -212,7 +211,6 @@ void initParser(VM *vm, Parser *parser, Vector *tokens) {
 }
 
 void freeParser(Parser *parser) {
-  freeTable(&parser->globalConstants);
   freeTable(&parser->declaredGlobals);
 
   for (int i = 0; i < parser->breaksToPatch.count; i++) {
@@ -412,18 +410,14 @@ static uint16_t identifierConstant(Parser *parser, Token *name) {
   ObjString *identifierName = copyStringVal(&parser->objects, name->start,
                                             name->length, parser->stringPool);
 
-  Value value;
-  bool containsName =
-      tableGet(&parser->globalConstants, identifierName, &value);
-  if (containsName) return (uint16_t)value.as.number;
+  Chunk *chunk = currentChunk(parser);
+  for (int i = 0; i < chunk->constants.count; i++) {
+    Value *constant = vecGet(&chunk->constants, i);
+    if (IS_STRING(*constant) && AS_OBJ_STRING(*constant) == identifierName)
+      return (uint16_t)i;
+  }
 
-  uint16_t index =
-      writeConstant(currentChunk(parser), OBJECT_VAL(identifierName));
-
-  value.type = VAL_NUMBER;
-  value.as.number = (double)index;
-  tableSet(&parser->globalConstants, identifierName, value);
-  return index;
+  return writeConstant(chunk, OBJECT_VAL(identifierName));
 }
 
 static void addLocal(Parser *parser, Token name) {
@@ -464,8 +458,6 @@ static void declareVariable(Parser *parser) {
 /// @param parser
 /// @return constant index of the variable
 static uint16_t parseVariable(Parser *parser) {
-  // consume(parser, TOKEN_IDENTIFIER, peek(parser), errorMessage);
-
   declareVariable(parser);
   if (parser->currentCompiler->scopeDepth > 0)
     return (uint16_t)(parser->currentCompiler->localCount - 1);
@@ -878,9 +870,11 @@ static void function(Parser *parser, FunctionType type) {
   initCompiler(parser, &compiler, type);
   beginScope(parser); // No need for endScope(), compiler exits once fn is done
 
+  skipWhiteSpace(parser);
   consume(parser, TOKEN_LEFT_ROUND_BRACKET, peek(parser),
           "Expect '(' after function name.");
 
+  skipWhiteSpace(parser);
   if (!check(parser, TOKEN_RIGHT_ROUND_BRACKET)) {
     Compiler *current = parser->currentCompiler;
     do {
@@ -889,12 +883,16 @@ static void function(Parser *parser, FunctionType type) {
         errorAtCurrent(parser, "Can't have more than 255 parameters.");
       }
 
+      skipWhiteSpace(parser);
       consume(parser, TOKEN_IDENTIFIER, peek(parser), "Expect parameter name.");
       uint16_t constant = parseVariable(parser);
       defineVariable(parser, constant);
+
+      skipWhiteSpace(parser);
     } while (match(parser, TOKEN_COMMA));
   }
 
+  skipWhiteSpace(parser);
   consume(parser, TOKEN_RIGHT_ROUND_BRACKET, peek(parser),
           "Expect ')' after function parameters.");
   block(parser); // Consumes the '{'
@@ -909,6 +907,14 @@ static void function(Parser *parser, FunctionType type) {
 static void functionDeclaration(Parser *parser) {
   consume(parser, TOKEN_IDENTIFIER, peek(parser), "Expect function name.");
   uint16_t global = parseVariable(parser); // Parse name
+
+  if (parser->currentCompiler->scopeDepth == 0) {
+    Token *name = previous(parser);
+    ObjString *identifierName = copyStringVal(
+        &parser->objects, name->start, name->length, parser->stringPool);
+    tableSet(&parser->declaredGlobals, identifierName, NULL_VAL);
+  }
+
   // Initialise function so that even local functions can be recursive
   markInitialised(parser);
 
@@ -1300,6 +1306,7 @@ static void statement(Parser *parser) {
 }
 
 static void declaration(Parser *parser) {
+  skipWhiteSpace(parser);
   if (match(parser, TOKEN_FUNCTION)) {
     functionDeclaration(parser);
   } else {
