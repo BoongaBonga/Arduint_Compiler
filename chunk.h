@@ -8,18 +8,20 @@
 
 typedef enum {
   OP_ERROR = UINT8_MAX, // Skip
-  OP_RETURN = 0,        // Return from current function
-  OP_NO_OP,             // Do nothing
-  OP_CONSTANT_8,        // Push a constant on the stack (u8)
-  OP_CONSTANT_16,       // Push a constant on the stack (u16)
-  OP_PUSH_1,            // Pushes 1 on the stack
-  OP_DEFINE_GLOBAL,     // Define a global (constant index u8)
-  OP_GET_GLOBAL,        // Push global val on stack (u8)
-  OP_SET_GLOBAL,        // Set a global (u8)
-  OP_GET_LOCAL,         // Push a local value (offset u8) on the stack
-  OP_SET_LOCAL,         // Set a value to a local with index u8 (nopop)
-  OP_PRINT,             // Print stacktop wo popping to console
-  OP_CALL,              // Call a function
+
+  OP_RETURN = 0, // Return from current function
+  OP_CALL,       // Call a function
+  OP_NO_OP,      // Do nothing
+
+  OP_CONSTANT_8,    // Push a constant on the stack (u8)
+  OP_CONSTANT_16,   // Push a constant on the stack (u16)
+  OP_PUSH_1,        // Pushes 1 on the stack
+  OP_DEFINE_GLOBAL, // Define a global (constant index u8)
+  OP_GET_GLOBAL,    // Push global val on stack (u8)
+  OP_SET_GLOBAL,    // Set a global (u8)
+  OP_GET_LOCAL,     // Push a local value (offset u8) on the stack
+  OP_SET_LOCAL,     // Set a value to a local with index u8 (nopop)
+  OP_PRINT,         // Print stacktop wo popping to console
 
   OP_JUMP_IF_FALSE, // Jump if stackTop = false without popping (u16, fw)
   OP_JUMP,          // Jump forward u16 offset

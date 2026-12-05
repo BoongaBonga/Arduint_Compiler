@@ -157,6 +157,38 @@ void push(VM *vm, Value value) { *vm->stackTop++ = value; }
 Value pop(VM *vm) { return *(--vm->stackTop); }
 Value peek(VM *vm, int offset) { return *(vm->stackTop - 1 - offset); }
 
+static bool call(VM *vm, ObjFunction *function, int argCount) {
+  if (argCount != function->arity) {
+    runtimeError(vm, "Expected %d arguments but got %d.", function->arity,
+                 argCount);
+    return false;
+  }
+
+  if (vm->frameCount == FRAMES_MAX) {
+    runtimeError(vm, "Stack overflow. Cannot recurse more than %d times.",
+                 FRAMES_MAX);
+    return false;
+  }
+
+  CallFrame *frame = &vm->frames[vm->frameCount++];
+  frame->function = function;
+  frame->ip = function->chunk->byteCode.arr;
+  frame->slots = vm->stackTop - argCount - 1;
+  return true;
+}
+
+static bool callValue(VM *vm, Value callee, int argCount) {
+  if (callee.type == VAL_OBJECT) {
+    switch (OBJ_TYPE(callee)) {
+    case OBJ_FUNCTION: return call(vm, AS_OBJ_FUNCTION(callee), argCount);
+
+    default:           break; // Non-callable object type
+    }
+  }
+  runtimeError(vm, "Can only call functions and classes.");
+  return false;
+}
+
 static int isTruthy(Value value) {
   switch (value.type) {
   case VAL_BOOL:   return value.as.boolean;
@@ -471,8 +503,17 @@ static InterpretResult run(VM *vm) {
 
     uint8_t instruction;
     switch (instruction = READ_BYTE()) {
-    case OP_RETURN:     return INTERPRET_OK;
+    case OP_RETURN: return INTERPRET_OK;
+    case OP_CALL:   {
+      int argCount = READ_BYTE();
+      if (!callValue(vm, peek(vm, argCount), argCount))
+        return INTERPRET_RUNTIME_ERROR;
+      // If callValue() succeeds, there'll be a new callFrame on top
+      frame = &vm->frames[vm->frameCount - 1];
+      break;
+    }
     case OP_NO_OP:      break;
+
     case OP_CONSTANT_8: {
       Value constant = READ_CONSTANT_8();
       push(vm, constant);
@@ -793,10 +834,7 @@ InterpretResult interpret(VM *vm, const char *source) {
   }
 
   push(vm, OBJECT_VAL(function));
-  CallFrame *frame = &vm->frames[vm->frameCount++];
-  frame->function = function;
-  frame->ip = (uint8_t *)function->chunk->byteCode.arr;
-  frame->slots = vm->stack;
+  call(vm, function, 0);
 
   InterpretResult result = run(vm);
 

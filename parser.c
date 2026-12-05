@@ -650,9 +650,17 @@ static void value(Parser *parser, Token *val) {
 
 static uint8_t argumentList(Parser *parser) {
   uint8_t argCount = 0;
+  skipWhiteSpace(parser);
   if (!check(parser, TOKEN_RIGHT_ROUND_BRACKET)) {
     do {
       expression(parser, false);
+      skipWhiteSpace(parser);
+
+      if (argCount == 255) {
+        errorFromToken(peek(parser), "Can't have more than 255 arguments.");
+        parserErrorState(parser);
+      }
+
       argCount++;
     } while (match(parser, TOKEN_COMMA));
   }

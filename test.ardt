@@ -1,5 +1,7 @@
-i = 0
-do {
-  print "hi"
-} while (b = c = i++ + 2) < 20
-print b + c
+function a() { b(); }
+function b() { c(); }
+function c() {
+  c("too", "many");
+}
+
+a();
