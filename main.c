@@ -156,6 +156,11 @@ int main(int argc, char *argv[]) {
   initCmdFlags();
   setCmdFlags(argc, argv);
 
+  if (atexit(exitHandler) != 0) {
+    defaultError("Failed to register cleanup\n");
+    return -1;
+  }
+
   // Try running program
   if (cmdFlags.path == NULL) runREPL();
   else

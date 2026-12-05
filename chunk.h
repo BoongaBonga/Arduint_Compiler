@@ -19,6 +19,7 @@ typedef enum {
   OP_GET_LOCAL,         // Push a local value (offset u8) on the stack
   OP_SET_LOCAL,         // Set a value to a local with index u8 (nopop)
   OP_PRINT,             // Print stacktop wo popping to console
+  OP_CALL,              // Call a function
 
   OP_JUMP_IF_FALSE, // Jump if stackTop = false without popping (u16, fw)
   OP_JUMP,          // Jump forward u16 offset

@@ -33,7 +33,8 @@ typedef enum {
   PREC_UNARY,      // U -> P | -U | !U
   PREC_POWER,      // P -> T | G ^ P
   PREC_POSTFIX,    // T -> G | T++
-  PREC_GROUPING,   // G -> A | ( E )
+  PREC_GROUPING,   // G -> L | ( E )
+  PREC_CALL,       // L -> A | L() | L.L
   PREC_ATOM,       // A -> V | NAME
 } Precedence;
 
@@ -280,9 +281,9 @@ static bool matchAssignmentToken(Parser *parser) {
   return isAssignment;
 }
 
-static void expressionBp(Parser *parser, int minBp);
-static bool expression(Parser *parser);
-static void statement(Parser *parser);
+static void expressionBp(Parser *parser, int minBp, bool canDeclareVar);
+static bool expression(Parser *parser, bool canDeclareVar);
+static void statement(Parser *parser, bool canDeclareVar);
 static void declaration(Parser *parser);
 
 const OpCode tokenOps[79][3] = {
@@ -480,58 +481,84 @@ static void defineVariable(Parser *parser, uint16_t global) {
   emitOps(parser, OP_DEFINE_GLOBAL, (uint8_t)global);
 }
 
-static void namedVariable(Parser *parser, Token *name, bool canAssign) {
+static void namedVariable(Parser *parser, Token *name, bool canAssign,
+                          bool canDeclareVar) {
   uint16_t getOperation, setOperation;
   int arg = resolveLocal(parser, parser->currentCompiler, name);
   Token *prefixOperator = peekBehind(parser, 2);
+  bool isLocalInitialization = false;
 
   // If a local exists, use it
   if (arg != -1) {
+    // EXISITNG LOCALS -------------------------
     getOperation = OP_GET_LOCAL;
     setOperation = OP_SET_LOCAL;
   } else {
     // Otherwise, if a global exists / we're in global scope, use that.
     bool exists = globalExists(parser, name);
+
     if (exists || parser->currentCompiler->scopeDepth == 0) {
+      // GLOBALS -------------------------------------------------------------
+      if (!exists && !canDeclareVar && peek(parser)->type == TOKEN_EQUALS) {
+        errorFromToken(
+            peek(parser),
+            "Cannot make a new global variable here. It could be undefined.");
+        parserErrorState(parser);
+      }
+
       // If we're in global scope, (or the global alr exists), allow access
       // whether it exists already or not.
       arg = identifierConstant(parser, name);
       getOperation = OP_GET_GLOBAL;
       setOperation = exists ? OP_SET_GLOBAL : OP_DEFINE_GLOBAL;
     } else {
+      // NON-EXISTING LOCALS ------------------------------------------------
       // But if we're trying to read an undeclared variable, report an error.
+      setOperation = OP_SET_LOCAL;
       getOperation = OP_ERROR;
+
       if (peek(parser)->type != TOKEN_EQUALS) {
         errorFromToken(name, "Cannot read from an undeclared variable.");
         parserErrorState(parser);
+      } else if (!canDeclareVar) {
+        // And if we ARE trying to make a new variable, check if we can
+        errorFromToken(
+            peek(parser),
+            "Cannot make a new local variable here. It could be undefined.");
+        parserErrorState(parser);
       }
-      setOperation = OP_SET_LOCAL;
+
       arg = parseVariable(parser);
+      isLocalInitialization = true;
     }
   }
 
+  // Parse the get/set operations
   if (canAssign && match(parser, TOKEN_EQUALS)) {
+    // SETTING WITH '=' ------------------------------------
     if (setOperation == OP_DEFINE_GLOBAL &&
         parser->currentCompiler->scopeDepth == 0) {
       ObjString *identifierName = copyStringVal(
           &parser->objects, name->start, name->length, parser->stringPool);
       tableSet(&parser->declaredGlobals, identifierName, NULL_VAL);
     }
-    expression(parser);
+    expression(parser, canDeclareVar);
+    if (isLocalInitialization) markInitialised(parser);
     emitOps(parser, setOperation, (uint8_t)arg);
   } else if (canAssign && isAssignmentToken(peek(parser))) {
+    // SETTING WITH 'x=' ------------------------------------
     TokenKind op = next(parser)->type;
 
     // Get var -> add expr -> set global
     emitOps(parser, getOperation, (uint8_t)arg);
-    expression(parser); // TODO: i might need to check whether i need to pop the
-                        // result or not?
+    expression(parser, canDeclareVar);
 
     emitOp(parser, getOp(op, INFIX));
     emitOps(parser, setOperation, (uint8_t)arg);
   } else if (prefixOperator != NULL &&
              (prefixOperator->type == TOKEN_PLUS_PLUS ||
               prefixOperator->type == TOKEN_MINUS_MINUS)) {
+    // SETTING WITH '++/-- a' ------------------------------------
     // Get var -> add 1 -> set var
     TokenKind op = prefixOperator->type;
     emitOps(parser, getOperation, (uint8_t)arg);
@@ -539,6 +566,7 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign) {
     emitOps(parser, setOperation, (uint8_t)arg);
   } else if (peek(parser)->type == TOKEN_PLUS_PLUS ||
              peek(parser)->type == TOKEN_MINUS_MINUS) {
+    // SETTING WITH 'a ++/--' ------------------------------------
     // Get var -> add 1 -> set var
     TokenKind op = peek(parser)->type;
     emitOps(parser, getOperation, (uint8_t)arg);
@@ -547,17 +575,19 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign) {
     emitOps(parser, setOperation, (uint8_t)arg);
     emitOp(parser, OP_POP);
   } else {
+    // GETTING --------------------------------------------------
     emitOps(parser, getOperation, (uint8_t)arg);
   }
 }
 
-static void identifier(Parser *parser, Token *name, bool canAssign) {
+static void identifier(Parser *parser, Token *name, bool canAssign,
+                       bool canDeclareVar) {
   if (name->type != TOKEN_IDENTIFIER) {
     errorFromToken(name, "Expect variable.");
     parserErrorState(parser);
     return;
   }
-  namedVariable(parser, name, canAssign);
+  namedVariable(parser, name, canAssign, canDeclareVar);
 }
 
 static Value number(const char *start, int length) {
@@ -618,6 +648,24 @@ static void value(Parser *parser, Token *val) {
   writeConstant(currentChunk(parser), value);
 }
 
+static uint8_t argumentList(Parser *parser) {
+  uint8_t argCount = 0;
+  if (!check(parser, TOKEN_RIGHT_ROUND_BRACKET)) {
+    do {
+      expression(parser, false);
+      argCount++;
+    } while (match(parser, TOKEN_COMMA));
+  }
+  consume(parser, TOKEN_RIGHT_ROUND_BRACKET, peek(parser),
+          "Expect ')' after arguments.");
+  return argCount;
+}
+
+static void call(Parser *parser) {
+  uint8_t argCount = argumentList(parser);
+  emitOps(parser, OP_CALL, argCount);
+}
+
 static int infixBindingPower(TokenKind op, ReturnSide retRhs) {
   switch (op) {
   case TOKEN_AND_AND:        return PREC_L_AND * 2 + retRhs;
@@ -676,7 +724,8 @@ static int postfixBindingPower(TokenKind op) {
   }
 }
 
-static int prefix(Parser *parser, Token *current, int minBp) {
+static int prefix(Parser *parser, Token *current, int minBp,
+                  bool canDeclareVar) {
   switch (current->type) {
 
     // Values
@@ -691,7 +740,7 @@ static int prefix(Parser *parser, Token *current, int minBp) {
     // Assignment & variables
   case TOKEN_IDENTIFIER: {
     bool canAssign = minBp <= PREC_ASSIGN;
-    identifier(parser, current, canAssign);
+    identifier(parser, current, canAssign, canDeclareVar);
     return 0;
   }
 
@@ -701,19 +750,19 @@ static int prefix(Parser *parser, Token *current, int minBp) {
         current, "Putting a '+' in front of a value is unneccesary and will be "
                  "ignored.");
     int rightBindingPower = prefixBindingPower(current->type);
-    prefix(parser, next(parser), rightBindingPower);
+    prefix(parser, next(parser), rightBindingPower, canDeclareVar);
     return 0;
   }
   case TOKEN_PLUS_PLUS:
   case TOKEN_MINUS_MINUS: {
     // try parsing a variable
-    identifier(parser, next(parser), false);
+    identifier(parser, next(parser), false, canDeclareVar);
     return 0;
   }
   case TOKEN_MINUS:
   case TOKEN_NOT:   {
     int rightBindingPower = prefixBindingPower(current->type);
-    prefix(parser, next(parser), rightBindingPower);
+    prefix(parser, next(parser), rightBindingPower, canDeclareVar);
 
     emitOp(parser, getOp(current->type, PREFIX));
     return 0;
@@ -721,7 +770,7 @@ static int prefix(Parser *parser, Token *current, int minBp) {
 
   // Brackets
   case TOKEN_LEFT_ROUND_BRACKET: {
-    expressionBp(parser, PREC_EXPRESSION);
+    expressionBp(parser, PREC_EXPRESSION, canDeclareVar);
     consume(parser, TOKEN_RIGHT_ROUND_BRACKET, current,
             "Found no closing parentheses after '('.");
     return 0;
@@ -735,7 +784,8 @@ static int prefix(Parser *parser, Token *current, int minBp) {
   }
 }
 
-static int infix(Parser *parser, Token *current, int minBp) {
+static int infix(Parser *parser, Token *current, int minBp,
+                 bool canDeclareVar) {
   TokenKind op = current->type;
   switch (op) {
   case TOKEN_AND_AND: {
@@ -747,7 +797,7 @@ static int infix(Parser *parser, Token *current, int minBp) {
     int endJump = emitJump(parser, OP_JUMP_IF_FALSE);
 
     emitOp(parser, OP_POP);
-    expressionBp(parser, rBindingPower);
+    expressionBp(parser, rBindingPower, canDeclareVar);
 
     patchJump(parser, endJump);
     emitOps(parser, OP_CONVERT_TYPE, CONV_BOOL);
@@ -765,9 +815,14 @@ static int infix(Parser *parser, Token *current, int minBp) {
     patchJump(parser, elseJump);
     emitOp(parser, OP_POP);
 
-    expressionBp(parser, rBindingPower);
+    expressionBp(parser, rBindingPower, canDeclareVar);
     patchJump(parser, endJump);
     emitOps(parser, OP_CONVERT_TYPE, CONV_BOOL);
+    return 0;
+  }
+  case TOKEN_LEFT_ROUND_BRACKET: {
+    next(parser);
+    call(parser);
     return 0;
   }
   default: {
@@ -778,7 +833,7 @@ static int infix(Parser *parser, Token *current, int minBp) {
 
     next(parser);
 
-    expressionBp(parser, rBindingPower);
+    expressionBp(parser, rBindingPower, canDeclareVar);
 
     emitOp(parser, getOp(current->type, INFIX));
     return 0;
@@ -800,13 +855,13 @@ static int postfix(Parser *parser, Token *current, int minBp) {
   }
 }
 
-static void expressionBp(Parser *parser, int minBp) {
+static void expressionBp(Parser *parser, int minBp, bool canDeclareVar) {
   skipWhiteSpace(parser);
   Token *current = next(parser);
 
   if (current->type == TOKEN_EOF) return;
 
-  if (-1 == prefix(parser, current, minBp)) return;
+  if (-1 == prefix(parser, current, minBp, canDeclareVar)) return;
 
   for (;;) {
     skipWhiteSpace(parser);
@@ -817,7 +872,7 @@ static void expressionBp(Parser *parser, int minBp) {
       continue;
     }
 
-    if (infix(parser, current, minBp) == 1) break;
+    if (infix(parser, current, minBp, canDeclareVar) == 1) break;
   }
 
   // Catch equality silently returning
@@ -833,9 +888,9 @@ static void expressionBp(Parser *parser, int minBp) {
 /// @brief Parses an expression and leaves it's value on the stack. Returns true
 /// if you are allowed to pop the value later, false if you can't.
 /// @param parser parser to parse with
-static bool expression(Parser *parser) {
+static bool expression(Parser *parser, bool canDeclareVar) {
   int localCount = parser->currentCompiler->localCount;
-  expressionBp(parser, 0);
+  expressionBp(parser, 0, canDeclareVar);
   // If # of locals is the same, you can pop the result.
   return parser->currentCompiler->localCount == localCount;
 }
@@ -844,8 +899,8 @@ static bool expression(Parser *parser) {
 //                STATEMENTS
 //____________________________________________
 
-static void expressionStatement(Parser *parser) {
-  bool canPop = expression(parser);
+static void expressionStatement(Parser *parser, bool canDeclareVar) {
+  bool canPop = expression(parser, canDeclareVar);
   if (canPop) emitOp(parser, OP_POP);
 }
 
@@ -910,8 +965,8 @@ static void functionDeclaration(Parser *parser) {
 
   if (parser->currentCompiler->scopeDepth == 0) {
     Token *name = previous(parser);
-    ObjString *identifierName = copyStringVal(
-        &parser->objects, name->start, name->length, parser->stringPool);
+    ObjString *identifierName = copyStringVal(&parser->objects, name->start,
+                                              name->length, parser->stringPool);
     tableSet(&parser->declaredGlobals, identifierName, NULL_VAL);
   }
 
@@ -928,12 +983,12 @@ static void setPinStatement(Parser *parser) {
   next(parser);
 
   // Parse expression for pin (digital for now)
-  expression(parser);
+  expression(parser, false); // Will be consumed by setPin
 
   consume(parser, TOKEN_TO, peek(parser), "Expect 'to' after pin number.");
 
   // Get value to set it to
-  expression(parser);
+  expression(parser, false); // Will be consumed by setPin
 
   emitOp(parser, OP_SETPIN);
   parser->needsArduino = true;
@@ -943,7 +998,7 @@ static void delayStatement(Parser *parser) {
   next(parser);
 
   // parse the delay amount
-  expression(parser);
+  expression(parser, false);
 
   // parse the time unit
   OpCode delayOp;
@@ -967,31 +1022,31 @@ static void printStatement(Parser *parser) {
           "Tried parsing a print statement without a print token.");
   skipWhiteSpace(parser);
 
-  expression(parser);
+  expression(parser, false);
   emitOp(parser, OP_PRINT);
 }
 
 static void ifStatement(Parser *parser) {
   next(parser);
 
-  expression(parser);
+  bool canPopCond = expression(parser, true);
 
   skipWhiteSpace(parser);
   consume(parser, TOKEN_THEN, peek(parser),
           "Expect a 'then' after if condition.");
 
   int thenJump = emitJump(parser, OP_JUMP_IF_FALSE);
-  emitOp(parser, OP_POP);
+  if (canPopCond) emitOp(parser, OP_POP);
 
-  statement(parser);
+  statement(parser, false);
 
   int elseJump = emitJump(parser, OP_JUMP);
 
   patchJump(parser, thenJump);
-  emitOp(parser, OP_POP);
+  if (canPopCond) emitOp(parser, OP_POP);
 
   skipWhiteSpace(parser);
-  if (match(parser, TOKEN_ELSE)) statement(parser);
+  if (match(parser, TOKEN_ELSE)) statement(parser, false);
   patchJump(parser, elseJump);
 }
 
@@ -1000,7 +1055,7 @@ static void switchStatement(Parser *parser) {
   next(parser);
 
   skipWhiteSpace(parser);
-  expression(parser);
+  bool canPopSwitch = expression(parser, true);
 
   skipWhiteSpace(parser);
   if (!consume(parser, TOKEN_LEFT_SQUIGGLY_BRACKET, peek(parser),
@@ -1018,7 +1073,7 @@ static void switchStatement(Parser *parser) {
       return;
 
     // The value to match to gets compared to the switch value
-    expression(parser);
+    expression(parser, false);
     emitOp(parser, OP_CASE);
     // If this is not it, jump to the next case.
     int elseJump = emitJump(parser, OP_JUMP_IF_FALSE);
@@ -1029,7 +1084,7 @@ static void switchStatement(Parser *parser) {
                  "Expect ':' after switch case."))
       return;
 
-    statement(parser);
+    statement(parser, false);
 
     // Register exitJump offset to be patched
     int exitJump = emitJump(parser, OP_JUMP);
@@ -1054,7 +1109,7 @@ static void switchStatement(Parser *parser) {
       return;
 
     // Parse default statement
-    statement(parser);
+    statement(parser, false);
 
     skipWhiteSpace(parser);
     if (!consume(parser, TOKEN_RIGHT_SQUIGGLY_BRACKET, peek(parser),
@@ -1070,7 +1125,7 @@ static void switchStatement(Parser *parser) {
   }
 
   // Pop switch value
-  emitOp(parser, OP_POP);
+  if (canPopSwitch) emitOp(parser, OP_POP);
 }
 
 static void loopStatement(Parser *parser) {
@@ -1079,7 +1134,8 @@ static void loopStatement(Parser *parser) {
 
   enterLoop(parser, loopStart);
 
-  statement(parser);
+  // Will always run, but is kindof very weird if someone tries to
+  statement(parser, true);
   emitLoop(parser, loopStart, loopToken);
 
   exitLoop(parser, currentChunk(parser)->byteCode.count - 1);
@@ -1091,15 +1147,16 @@ static void whileStatement(Parser *parser) {
 
   enterLoop(parser, loopStart);
 
-  expression(parser);
+  // While cond will always run & define glob-/local can be run repeatedly
+  bool canPop = expression(parser, true);
 
   int exitJump = emitJump(parser, OP_JUMP_IF_FALSE);
-  emitOp(parser, OP_POP);
-  statement(parser);
+  if (canPop) emitOp(parser, OP_POP);
+  statement(parser, false); // While loop might not run
   emitLoop(parser, loopStart, whileToken);
 
   patchJump(parser, exitJump);
-  emitOp(parser, OP_POP);
+  if (canPop) emitOp(parser, OP_POP);
 
   exitLoop(parser, currentChunk(parser)->byteCode.count - 1);
 }
@@ -1111,22 +1168,22 @@ static void doWhileStatement(Parser *parser) {
 
   enterLoop(parser, loopStart);
 
-  // Something
-  statement(parser);
+  // Something (will always run)
+  statement(parser, true);
 
   // while
   skipWhiteSpace(parser);
   consume(parser, TOKEN_WHILE, peek(parser),
-          "Expect a 'while [condition]' after statement.");
+          "Expect a 'while (condition)' after statement.");
 
-  // Condition
-  expression(parser);
+  // Condition (also always runs x1+)
+  bool canPopCond = expression(parser, true);
   int exitJump = emitJump(parser, OP_JUMP_IF_FALSE);
-  emitOp(parser, OP_POP);
+  if (canPopCond) emitOp(parser, OP_POP);
   emitLoop(parser, loopStart, doToken);
 
   patchJump(parser, exitJump);
-  emitOp(parser, OP_POP);
+  if (canPopCond) emitOp(parser, OP_POP);
 
   exitLoop(parser, currentChunk(parser)->byteCode.count - 1);
 }
@@ -1143,7 +1200,8 @@ static void forStatement(Parser *parser) {
   if (match(parser, TOKEN_POINT_COMMA)) {
     // No initialiser
   } else {
-    expressionStatement(parser);
+    // Initialiser can make a variable obviously
+    expressionStatement(parser, true);
 
     skipWhiteSpace(parser);
     consume(parser, TOKEN_POINT_COMMA, peek(parser),
@@ -1156,8 +1214,10 @@ static void forStatement(Parser *parser) {
   int loopStart = currentChunk(parser)->byteCode.count;
 
   int exitJump = -1;
+  bool canPopIncrementExpr = true;
   if (!match(parser, TOKEN_POINT_COMMA)) {
-    expression(parser);
+    // This can make a var, since it's a new scope and always runs
+    canPopIncrementExpr = expression(parser, true);
 
     skipWhiteSpace(parser);
     consume(parser, TOKEN_POINT_COMMA, peek(parser),
@@ -1165,7 +1225,7 @@ static void forStatement(Parser *parser) {
 
     // Jump out of the loop if the condition is false.
     exitJump = emitJump(parser, OP_JUMP_IF_FALSE);
-    emitOp(parser, OP_POP); // Condition.
+    if (canPopIncrementExpr) emitOp(parser, OP_POP); // Condition.
   }
 
   // Increment // if ( a = 0; a < 10 ; <-here
@@ -1174,7 +1234,8 @@ static void forStatement(Parser *parser) {
     int bodyJump = emitJump(parser, OP_JUMP);
     int incrementStart = currentChunk(parser)->byteCode.count;
 
-    expression(parser);
+    // This might not always run
+    expression(parser, false);
     emitOp(parser, OP_POP);
 
     skipWhiteSpace(parser);
@@ -1188,13 +1249,14 @@ static void forStatement(Parser *parser) {
 
   enterLoop(parser, loopStart);
 
-  statement(parser);
+  // Might not always run
+  statement(parser, false);
 
   emitLoop(parser, loopStart, forToken);
 
   if (exitJump != -1) {
     patchJump(parser, exitJump);
-    emitOp(parser, OP_POP); // Condition
+    if (canPopIncrementExpr) emitOp(parser, OP_POP); // Condition
   }
 
   exitLoop(parser, currentChunk(parser)->byteCode.count - 1);
@@ -1264,6 +1326,7 @@ static void synchronize(Parser *parser) {
     case TOKEN_READPIN:
     case TOKEN_DELAY:
     case TOKEN_LEFT_SQUIGGLY_BRACKET:
+    case TOKEN_RIGHT_ROUND_BRACKET:
     case TOKEN_RIGHT_SQUIGGLY_BRACKET: return; // Found new statement start
     default:                           next(parser); continue;
     }
@@ -1271,7 +1334,7 @@ static void synchronize(Parser *parser) {
   skipWhiteSpace(parser);
 }
 
-static void statement(Parser *parser) {
+static void statement(Parser *parser, bool canDeclareVar) {
   skipWhiteSpace(parser);
   Token *current = peek(parser);
 
@@ -1298,7 +1361,7 @@ static void statement(Parser *parser) {
     errorFromToken(current, "Expected statement, but got ';'.");
     parserErrorState(parser);
     break;
-  default: expressionStatement(parser); break;
+  default: expressionStatement(parser, canDeclareVar); break;
   }
 
   // Possibly skip ';'
@@ -1310,7 +1373,7 @@ static void declaration(Parser *parser) {
   if (match(parser, TOKEN_FUNCTION)) {
     functionDeclaration(parser);
   } else {
-    statement(parser);
+    statement(parser, true);
   }
   if (parser->hadError) {
     synchronize(parser);

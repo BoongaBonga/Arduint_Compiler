@@ -1,5 +1,5 @@
-function b() {
-  print b
-}
-
-print b
+i = 0
+do {
+  print "hi"
+} while (b = c = i++ + 2) < 20
+print b + c

@@ -213,17 +213,31 @@ static TokenKind identifierType(Scanner *scanner) {
     case 'u': return checkKeyword(scanner, 2, 6, "nction", TOKEN_FUNCTION);
     }
   }
-  case 'H': return checkKeyword(scanner, 1, 3, "IGH", TOKEN_TRUE);
-  case 'h':
+  case 'H': {
+    if (*(scanner->start + 1) == 'i')
+      return checkKeyword(scanner, 1, 3, "igh", TOKEN_TRUE);
+    return checkKeyword(scanner, 1, 3, "IGH", TOKEN_TRUE);
+  }
+  case 'h': {
     if (identifierLen == 1) return TOKEN_HOURS;
+    else
+      return checkKeyword(scanner, 1, 3, "igh", TOKEN_TRUE);
+  }
   case 'I':
   case 'i': return checkKeyword(scanner, 1, 1, "f", TOKEN_IF);
   case 'L': {
-    if (identifierLen == 3)
-      return checkKeyword(scanner, 1, 2, "OW", TOKEN_FALSE);
+    if (identifierLen == 3) {
+      if (*(scanner->start + 1) == 'o')
+        return checkKeyword(scanner, 1, 2, "OW", TOKEN_FALSE);
+      return checkKeyword(scanner, 1, 2, "ow", TOKEN_FALSE);
+    }
     return checkKeyword(scanner, 1, 3, "oop", TOKEN_LOOP);
   }
-  case 'l': return checkKeyword(scanner, 1, 3, "oop", TOKEN_LOOP);
+  case 'l': {
+    if (identifierLen == 3)
+      return checkKeyword(scanner, 1, 2, "ow", TOKEN_FALSE);
+    return checkKeyword(scanner, 1, 3, "oop", TOKEN_LOOP);
+  }
   case 'm': {
     if (identifierLen == 1) return TOKEN_MINUTES;
     if (identifierLen == 6)
