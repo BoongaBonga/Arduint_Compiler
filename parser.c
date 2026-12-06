@@ -481,6 +481,27 @@ static void defineVariable(Parser *parser, uint16_t global) {
   emitOps(parser, OP_DEFINE_GLOBAL, (uint8_t)global);
 }
 
+/**
+ * Handles variable access and assignment, supporting both local and global
+ * variables.
+ *
+ * Logic:
+ *   - If a local variable with the given name exists, use it for get/set
+ * operations.
+ *   - If not, and the variable is being assigned (e.g., via '='), declare a new
+ * local or global variable depending on scope and permissions.
+ *   - If not assigned and the variable does not exist, assume it's a global and
+ * register it.
+ *   - Handles prefix and postfix increment/decrement, as well as compound
+ * assignments (e.g., +=, -=).
+ *
+ * Parameters:
+ *   - parser: The parser context.
+ *   - name: The token representing the variable name.
+ *   - canAssign: Whether assignment is allowed in this context.
+ *   - canDeclareVar: Whether new variable declarations are allowed in this
+ * context.
+ */
 static void namedVariable(Parser *parser, Token *name, bool canAssign,
                           bool canDeclareVar) {
   uint16_t getOperation, setOperation;
@@ -488,47 +509,47 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign,
   Token *prefixOperator = peekBehind(parser, 2);
   bool isLocalInitialization = false;
 
-  // If a local exists, use it
+  // 1) Local exists -> that local
+  // 2) assignment -> new local / global
+  // 3) else -> Assume it's a global
   if (arg != -1) {
-    // EXISITNG LOCALS -------------------------
+    // If a local exists with that name then use that one
     getOperation = OP_GET_LOCAL;
     setOperation = OP_SET_LOCAL;
   } else {
-    // Otherwise, if a global exists / we're in global scope, use that.
+    bool isAssignment = peek(parser)->type == TOKEN_EQUALS;
     bool exists = globalExists(parser, name);
+    int scope = parser->currentCompiler->scopeDepth;
 
-    if (exists || parser->currentCompiler->scopeDepth == 0) {
-      // GLOBALS -------------------------------------------------------------
-      if (!exists && !canDeclareVar && peek(parser)->type == TOKEN_EQUALS) {
-        errorFromToken(
-            peek(parser),
-            "Cannot make a new global variable here. It could be undefined.");
-        parserErrorState(parser);
-      }
-
-      // If we're in global scope, (or the global alr exists), allow access
-      // whether it exists already or not.
+    // If a global already exists with that name, use that one
+    if (exists) {
       arg = identifierConstant(parser, name);
       getOperation = OP_GET_GLOBAL;
-      setOperation = exists ? OP_SET_GLOBAL : OP_DEFINE_GLOBAL;
+      setOperation = OP_SET_GLOBAL;
+    } else if (!isAssignment) {
+      // If the variable doesn't exist & if we're not assigning, assume it's a
+      // global and register it
+      arg = identifierConstant(parser, name);
+      getOperation = OP_GET_GLOBAL;
+      setOperation = OP_DEFINE_GLOBAL;
+    } else if (!canDeclareVar) {
+      // If it's an assignment to an unknown variable and we can't do that
+      errorFromToken(peek(parser),
+                     "Cannot make a new variable here. It could be undefined.");
+      parserErrorState(parser);
+    } else if (scope == 0) {
+      // Declare a new global if it's an assignment to an unknown variable in
+      // global scope
+      arg = identifierConstant(parser, name);
+      getOperation = OP_GET_GLOBAL;
+      setOperation = OP_DEFINE_GLOBAL;
     } else {
-      // NON-EXISTING LOCALS ------------------------------------------------
-      // But if we're trying to read an undeclared variable, report an error.
-      setOperation = OP_SET_LOCAL;
-      getOperation = OP_ERROR;
-
-      if (peek(parser)->type != TOKEN_EQUALS) {
-        errorFromToken(name, "Cannot read from an undeclared variable.");
-        parserErrorState(parser);
-      } else if (!canDeclareVar) {
-        // And if we ARE trying to make a new variable, check if we can
-        errorFromToken(
-            peek(parser),
-            "Cannot make a new local variable here. It could be undefined.");
-        parserErrorState(parser);
-      }
-
+      // And if we're in local scope, try declaring a local variable
       arg = parseVariable(parser);
+      setOperation = OP_SET_LOCAL;
+      // It's safe to assign OP_ERROR here because getOperation is not used for
+      // local initialization.
+      getOperation = OP_ERROR;
       isLocalInitialization = true;
     }
   }
@@ -540,9 +561,12 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign,
         parser->currentCompiler->scopeDepth == 0) {
       ObjString *identifierName = copyStringVal(
           &parser->objects, name->start, name->length, parser->stringPool);
+
       tableSet(&parser->declaredGlobals, identifierName, NULL_VAL);
     }
+
     expression(parser, canDeclareVar);
+
     if (isLocalInitialization) markInitialised(parser);
     emitOps(parser, setOperation, (uint8_t)arg);
   } else if (canAssign && isAssignmentToken(peek(parser))) {
@@ -576,7 +600,13 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign,
     emitOp(parser, OP_POP);
   } else {
     // GETTING --------------------------------------------------
-    emitOps(parser, getOperation, (uint8_t)arg);
+    if (getOperation == OP_ERROR) {
+      errorFromToken(
+          name, "Variable used before initialization or in invalid context.");
+      parserErrorState(parser);
+    } else {
+      emitOps(parser, getOperation, (uint8_t)arg);
+    }
   }
 }
 

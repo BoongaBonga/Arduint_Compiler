@@ -68,6 +68,25 @@ void runtimeError(VM *vm, const char *message, ...) {
   vfprintf(stderr, message, args);
   fprintf(stderr, "%s\n", AC_NORMAL);
   va_end(args);
+
+  // Stack trace
+  for (int i = vm->frameCount - 1; i >= 0; i--) {
+    CallFrame *frame = &vm->frames[i];
+    ObjFunction *function = frame->function;
+    size_t instruction =
+        frame->ip - (uint8_t *)function->chunk->byteCode.arr - 1;
+    int line = getLine(function->chunk, instruction);
+
+    fprintf(stderr, "(%d-?:%d-?) %s[Error]: in ", line, line, COL_RED);
+
+    if (function->name == NULL) {
+      fprintf(stderr, "script\n");
+    } else {
+      fprintf(stderr, "%s()\n", function->name->chars);
+    }
+    fprintf(stderr, "%s", AC_NORMAL);
+  }
+
   fflush(stderr);
 }
 
