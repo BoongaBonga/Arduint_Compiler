@@ -503,8 +503,20 @@ static InterpretResult run(VM *vm) {
 
     uint8_t instruction;
     switch (instruction = READ_BYTE()) {
-    case OP_RETURN: return INTERPRET_OK;
-    case OP_CALL:   {
+    case OP_RETURN: {
+      Value retVal = pop(vm);
+      vm->frameCount--;
+      if (vm->frameCount == 0) {
+        pop(vm); // Pop script
+        return INTERPRET_OK;
+      }
+
+      vm->stackTop = frame->slots;
+      push(vm, retVal);
+      frame = &vm->frames[vm->frameCount - 1];
+      break;
+    }
+    case OP_CALL: {
       int argCount = READ_BYTE();
       if (!callValue(vm, peek(vm, argCount), argCount))
         return INTERPRET_RUNTIME_ERROR;
@@ -534,10 +546,18 @@ static InterpretResult run(VM *vm) {
       push(vm, val);
       break;
     }
-    case OP_DEFINE_GLOBAL:
-    case OP_SET_GLOBAL:    {
-      Value identifierName = READ_CONSTANT_8();
-      tableSet(&vm->globals, AS_OBJ_STRING(identifierName), peek(vm, 0));
+    case OP_DEFINE_GLOBAL: {
+      ObjString *name = AS_OBJ_STRING(READ_CONSTANT_8());
+      tableSet(&vm->globals, name, peek(vm, 0));
+      pop(vm);
+      break;
+    }
+    case OP_SET_GLOBAL: {
+      ObjString *name = AS_OBJ_STRING(READ_CONSTANT_8());
+      tableSet(&vm->globals, name, peek(vm, 0));
+      // If i wanted, i could check whether tha variale already exists, but
+      // that's unneccesary since the user can't decide variable declaration and
+      // it is always done.
       break;
     }
     case OP_GET_LOCAL: {
@@ -551,6 +571,7 @@ static InterpretResult run(VM *vm) {
       break;
     }
     case OP_PUSH_1: push(vm, NUMBER_VAL(1)); break;
+    case OP_NULL:   push(vm, NULL_VAL); break;
     case OP_PRINT:  {
       Value val = pop(vm);
       printValue(&val);

@@ -1,1 +1,6 @@
-setPin 13 to HIGH
+function set(){
+  setPin 13 to HIGH
+  print a
+}
+a = 10
+set()

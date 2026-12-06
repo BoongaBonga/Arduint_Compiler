@@ -247,6 +247,7 @@ int printInstruction(Chunk *chunk, int offset) {
   case OP_CONSTANT_16:
     return constantInstruction("OP_CONSTANT_16", true, chunk, offset);
   case OP_PUSH_1: return simpleInstruction("OP_PUSH_1", offset);
+  case OP_NULL:   return simpleInstruction("OP_NULL", offset);
   case OP_DEFINE_GLOBAL:
     return constantInstruction("OP_DEFINE_GLOBAL", false, chunk, offset);
   case OP_GET_GLOBAL:

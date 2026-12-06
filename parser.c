@@ -84,6 +84,8 @@ static void emitOps(Parser *parser, OpCode op1, OpCode op2) {
   pushLine(currentChunk(parser), line);
 }
 
+static void emitReturn(Parser *parser) { emitOps(parser, OP_NULL, OP_RETURN); }
+
 static Token *peekBehind(Parser *parser, int offset) {
   if (parser->currentIndex - offset < 0) return NULL;
   return vecGet(parser->tokens, parser->currentIndex - offset);
@@ -175,7 +177,7 @@ static void initCompiler(Parser *parser, Compiler *compiler,
 }
 
 static ObjFunction *endCompiler(Parser *parser) {
-  emitOp(parser, OP_RETURN);
+  emitReturn(parser);
 
   Compiler *current = parser->currentCompiler;
   ObjFunction *function = current->function;
@@ -281,7 +283,7 @@ static bool matchAssignmentToken(Parser *parser) {
   return isAssignment;
 }
 
-static void expressionBp(Parser *parser, int minBp, bool canDeclareVar);
+static bool expressionBp(Parser *parser, int minBp, bool canDeclareVar);
 static bool expression(Parser *parser, bool canDeclareVar);
 static void statement(Parser *parser, bool canDeclareVar);
 static void declaration(Parser *parser);
@@ -501,13 +503,15 @@ static void defineVariable(Parser *parser, uint16_t global) {
  *   - canAssign: Whether assignment is allowed in this context.
  *   - canDeclareVar: Whether new variable declarations are allowed in this
  * context.
+ * Returns: whether the result can be popped
  */
-static void namedVariable(Parser *parser, Token *name, bool canAssign,
+static bool namedVariable(Parser *parser, Token *name, bool canAssign,
                           bool canDeclareVar) {
   uint16_t getOperation, setOperation;
   int arg = resolveLocal(parser, parser->currentCompiler, name);
   Token *prefixOperator = peekBehind(parser, 2);
   bool isLocalInitialization = false;
+  bool canPopResult = true;
 
   // 1) Local exists -> that local
   // 2) assignment -> new local / global
@@ -568,6 +572,10 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign,
     expression(parser, canDeclareVar);
 
     if (isLocalInitialization) markInitialised(parser);
+    // Definitions consume the assigned value (locals keep it in their stack
+    // slot; globals are removed by OP_DEFINE_GLOBAL), so callers must not pop.
+    if (isLocalInitialization || setOperation == OP_DEFINE_GLOBAL)
+      canPopResult = false;
     emitOps(parser, setOperation, (uint8_t)arg);
   } else if (canAssign && isAssignmentToken(peek(parser))) {
     // SETTING WITH 'x=' ------------------------------------
@@ -608,16 +616,25 @@ static void namedVariable(Parser *parser, Token *name, bool canAssign,
       emitOps(parser, getOperation, (uint8_t)arg);
     }
   }
+  // Return false if we just initialised a local, meaning we can't pop it
+  return canPopResult;
 }
 
-static void identifier(Parser *parser, Token *name, bool canAssign,
+/// @brief Parses an identifier (and any ++/+=/= exprs next to it)
+/// @param parser parser
+/// @param name name of the identifier
+/// @param canAssign whether assignment is allowed in the current context
+/// @param canDeclareVar whether a new variable can be made in the current
+/// context
+/// @return whether the result can be popped
+static bool identifier(Parser *parser, Token *name, bool canAssign,
                        bool canDeclareVar) {
   if (name->type != TOKEN_IDENTIFIER) {
     errorFromToken(name, "Expect variable.");
     parserErrorState(parser);
-    return;
+    return false;
   }
-  namedVariable(parser, name, canAssign, canDeclareVar);
+  return namedVariable(parser, name, canAssign, canDeclareVar);
 }
 
 static Value number(const char *start, int length) {
@@ -778,8 +795,8 @@ static int prefix(Parser *parser, Token *current, int minBp,
     // Assignment & variables
   case TOKEN_IDENTIFIER: {
     bool canAssign = minBp <= PREC_ASSIGN;
-    identifier(parser, current, canAssign, canDeclareVar);
-    return 0;
+    // Return 1 when we can't pop the result
+    return !identifier(parser, current, canAssign, canDeclareVar);
   }
 
   // Prefix
@@ -893,13 +910,17 @@ static int postfix(Parser *parser, Token *current, int minBp) {
   }
 }
 
-static void expressionBp(Parser *parser, int minBp, bool canDeclareVar) {
+static bool expressionBp(Parser *parser, int minBp, bool canDeclareVar) {
   skipWhiteSpace(parser);
   Token *current = next(parser);
 
-  if (current->type == TOKEN_EOF) return;
+  if (current->type == TOKEN_EOF) return false;
 
-  if (-1 == prefix(parser, current, minBp, canDeclareVar)) return;
+  bool canPopResult = true;
+
+  int prefixResult = prefix(parser, current, minBp, canDeclareVar);
+  if (prefixResult == -1) return false;
+  if (prefixResult == 1) canPopResult = false;
 
   for (;;) {
     skipWhiteSpace(parser);
@@ -920,7 +941,7 @@ static void expressionBp(Parser *parser, int minBp, bool canDeclareVar) {
     errorAtCurrent(parser, "Invalid assignment target.");
     next(parser);
   }
-  return;
+  return canPopResult;
 }
 
 /// @brief Parses an expression and leaves it's value on the stack. Returns true
@@ -928,9 +949,7 @@ static void expressionBp(Parser *parser, int minBp, bool canDeclareVar) {
 /// @param parser parser to parse with
 static bool expression(Parser *parser, bool canDeclareVar) {
   int localCount = parser->currentCompiler->localCount;
-  expressionBp(parser, 0, canDeclareVar);
-  // If # of locals is the same, you can pop the result.
-  return parser->currentCompiler->localCount == localCount;
+  return expressionBp(parser, 0, canDeclareVar);
 }
 
 //____________________________________________
