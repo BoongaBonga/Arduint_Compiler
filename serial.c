@@ -177,9 +177,19 @@ bool commSendChar(HANDLE hComm, char character) {
   DWORD bytesWritten = 0;
 
   if (!WriteFile(hComm, &character, sizeof(character), &bytesWritten, NULL)) {
+    DWORD win32ErrorCode = GetLastError();
     fprintf(stderr,
-            "(0-0:0-0) %s[Error]: Error in Writing Byte to Serial Port%s\n",
-            COL_RED, AC_NORMAL);
+            "(0-0:0-0) %s[Error]: Error in Writing Byte to Serial Port "
+            "(Windows error %lu).%s\n",
+            COL_RED, win32ErrorCode, AC_NORMAL);
+    exit(WRITEFILE_ERROR);
+  }
+
+  if (bytesWritten != sizeof(character)) {
+    fprintf(stderr,
+            "(0-0:0-0) %s[Error]: Incomplete write to Serial Port "
+            "(wrote %lu of %zu bytes).%s\n",
+            COL_RED, bytesWritten, sizeof(character), AC_NORMAL);
     exit(WRITEFILE_ERROR);
   }
 
@@ -231,16 +241,29 @@ int sendCommPacket(HANDLE hComm, volatile CommPacket *packet) {
 
   if (!WriteFile(hComm, charArr, packet->argCount + PACKET_NON_ARG_BYTES,
                  &bytesWritten, NULL)) {
+    DWORD win32ErrorCode = GetLastError();
     fprintf(stderr,
-            "(0-0:0-0) %s[Error]: Error in Writing Bytes to Serial Port\n%s",
-            COL_RED, AC_NORMAL);
+            "(0-0:0-0) %s[Error]: Error in Writing Bytes to Serial Port "
+            "(Windows error %lu).\n%s",
+            COL_RED, win32ErrorCode, AC_NORMAL);
     free(charArr);
     exit(WRITEFILE_ERROR);
-  } else {
-    FlushFileBuffers(hComm);
-    free(charArr);
-    return checkSum;
   }
+
+  if (bytesWritten != packet->argCount + PACKET_NON_ARG_BYTES) {
+    fprintf(stderr,
+            "(0-0:0-0) %s[Error]: Incomplete write to Serial Port "
+            "(wrote %lu of %u bytes).\n%s",
+            COL_RED, bytesWritten,
+            (unsigned int)(packet->argCount + PACKET_NON_ARG_BYTES),
+            AC_NORMAL);
+    free(charArr);
+    exit(WRITEFILE_ERROR);
+  }
+
+  FlushFileBuffers(hComm);
+  free(charArr);
+  return checkSum;
 }
 
 static bool checkPassword() {
@@ -274,6 +297,13 @@ static bool checkPassword() {
 }
 
 static void initializeSerial(bool silent);
+
+static bool hasQueuedCommands(void) {
+  pthread_mutex_lock(&commBuffMutex);
+  bool hasCommands = commBuff.count > 0;
+  pthread_mutex_unlock(&commBuffMutex);
+  return hasCommands;
+}
 
 static void tryUploadingVM() {
   // Ask to upload my VM to Arduino
@@ -421,7 +451,7 @@ void *bufferSerialPort(void *arg) {
   Vector arduinoPacketSizes = initVector(sizeof(int));
   int arduinoBuff = 0;
 
-  while (keepRunning) {
+  while (keepRunning || hasQueuedCommands() || arduinoBuff > 0) {
     // Firstly, check if the Arduino has sent an instruction complete cmd
     uint16_t ardChar = commGetChar(commHandle);
     if (ardChar == GETCHAR_COM_ERROR) {
@@ -489,17 +519,20 @@ bool startupCommController(char *port) {
   commBuff = makeRingBuffer(sizeof(uint8_t), COMM_BUFFER_SIZE);
 
   pthread_create(&commHandler.thread, NULL, bufferSerialPort, NULL);
+  commHandler.isRunning = true;
 
   SetConsoleCtrlHandler(CtrlHandler, TRUE);
   return true;
 }
 
 void exitCommController() {
-  CloseHandle(commHandle);
-
   keepRunning = false;
-  pthread_cancel(commHandler.thread);
-  pthread_join(commHandler.thread, NULL);
+  if (commHandler.isRunning) {
+    pthread_join(commHandler.thread, NULL);
+    commHandler.isRunning = false;
+  }
+  CloseHandle(commHandle);
+  commHandle = INVALID_HANDLE_VALUE;
   printf("\nCOM process has exited.\n");
 }
 

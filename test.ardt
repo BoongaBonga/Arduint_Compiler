@@ -1,7 +1,1 @@
-function a() { b(); }
-function b() { c(); }
-function c() {
-  c("too", "many");
-}
-
-a();
+setPin 13 to HIGH

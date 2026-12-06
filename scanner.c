@@ -227,7 +227,7 @@ static TokenKind identifierType(Scanner *scanner) {
   case 'i': return checkKeyword(scanner, 1, 1, "f", TOKEN_IF);
   case 'L': {
     if (identifierLen == 3) {
-      if (*(scanner->start + 1) == 'o')
+      if (*(scanner->start + 1) == 'O')
         return checkKeyword(scanner, 1, 2, "OW", TOKEN_FALSE);
       return checkKeyword(scanner, 1, 2, "ow", TOKEN_FALSE);
     }
