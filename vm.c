@@ -203,9 +203,12 @@ static bool callValue(VM *vm, Value callee, int argCount) {
       }
 
       NativeFn function = native->function;
-      Value result = function(vm, argCount, vm->stackTop - argCount);
+      NativeRet result = function(vm, argCount, vm->stackTop - argCount);
+      if (result.hadError) return false;
+      Value resultValue = result.retVal;
+
       vm->stackTop -= argCount + 1;
-      push(vm, result);
+      push(vm, resultValue);
       return true;
     }
     default: break; // Non-callable object type
@@ -261,7 +264,7 @@ static bool canConvert(Value value, ConversionType desiredType) {
 }
 
 /// @brief returns VAL_NULL if invalid conversion.
-static Value convertValue(VM *vm, Value value, ConversionType desiredType) {
+Value convertValue(VM *vm, Value value, ConversionType desiredType) {
   // Check if input is already at the desired type
   if (desiredType == valToConvType(value.type)) return value;
   if (desiredType == CONV_NULL) return NULL_VAL;

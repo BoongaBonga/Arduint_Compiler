@@ -47,7 +47,12 @@ typedef struct {
   ObjString *name;
 } ObjFunction;
 
-typedef Value (*NativeFn)(VM *vm, int argCount, Value *args);
+typedef struct {
+  Value retVal;
+  bool hadError;
+} NativeRet;
+
+typedef NativeRet (*NativeFn)(VM *vm, int argCount, Value *args);
 
 typedef struct {
   Object object;

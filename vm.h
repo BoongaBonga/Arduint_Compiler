@@ -95,5 +95,5 @@ void push(VM *vm, Value value);
 Value pop(VM *vm);
 
 void defineNative(VM *vm, const char *name, NativeFn function, int arity);
-
+Value convertValue(VM *vm, Value value, ConversionType desiredType);
 #endif
