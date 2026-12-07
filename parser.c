@@ -283,6 +283,36 @@ static bool matchAssignmentToken(Parser *parser) {
   return isAssignment;
 }
 
+static bool isStatementToken(TokenKind type) {
+  switch (type) {
+  case TOKEN_IF:
+  case TOKEN_ELSE:
+  case TOKEN_SWITCH:
+  case TOKEN_CASE:
+  case TOKEN_DEFAULT:
+  case TOKEN_DO:
+  case TOKEN_WHILE:
+  case TOKEN_FOR:
+  case TOKEN_LOOP:
+  case TOKEN_RETURN:
+  case TOKEN_BREAK:
+  case TOKEN_CONTINUE:
+  case TOKEN_FUNCTION:
+  case TOKEN_SETPIN:
+  case TOKEN_READPIN:
+  case TOKEN_DELAY:
+  case TOKEN_PRINT:
+  case TOKEN_DEFINE:
+
+  case TOKEN_EOF:         // Perhaps
+  case TOKEN_POINT_COMMA:
+  case TOKEN_NEWLINE:     return true;
+  default:                return false;
+  }
+}
+
+static bool isAtEnd(Parser *parser) { return peek(parser)->type == TOKEN_EOF; }
+
 static bool expressionBp(Parser *parser, int minBp, bool canDeclareVar);
 static bool expression(Parser *parser, bool canDeclareVar);
 static void statement(Parser *parser, bool canDeclareVar);
@@ -538,8 +568,7 @@ static bool namedVariable(Parser *parser, Token *name, bool canAssign,
       setOperation = OP_DEFINE_GLOBAL;
     } else if (!canDeclareVar) {
       // If it's an assignment to an unknown variable and we can't do that
-      errorFromToken(peek(parser),
-                     "Cannot make a new variable here. It could be undefined.");
+      errorFromToken(peek(parser), "Cannot make a new variable here.");
       parserErrorState(parser);
     } else if (scope == 0) {
       // Declare a new global if it's an assignment to an unknown variable in
@@ -1360,6 +1389,16 @@ static void continueStatement(Parser *parser) {
   emitOps(parser, (uint8_t)(offset >> 8), (uint8_t)offset);
 }
 
+static void returnStatement(Parser *parser) {
+  next(parser); // Consume return token
+  if (isAtEnd(parser) || isStatementToken(peek(parser)->type)) {
+    emitReturn(parser);
+  } else {
+    expression(parser, false);
+    emitOp(parser, OP_RETURN);
+  }
+}
+
 static void synchronize(Parser *parser) {
   parser->hadError = false;
   while (peek(parser)->type != TOKEN_EOF) {
@@ -1407,6 +1446,7 @@ static void statement(Parser *parser, bool canDeclareVar) {
   case TOKEN_FOR:                   forStatement(parser); break;
   case TOKEN_BREAK:                 breakStatement(parser); break;
   case TOKEN_CONTINUE:              continueStatement(parser); break;
+  case TOKEN_RETURN:                returnStatement(parser); break;
   case TOKEN_LEFT_SQUIGGLY_BRACKET: {
     beginScope(parser);
     block(parser);

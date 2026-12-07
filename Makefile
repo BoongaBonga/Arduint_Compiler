@@ -1,4 +1,4 @@
-SOURCE = chunk.c cmdLineFlags.c collection.c common.c compiler.c debug.c errorHandling.c memory.c object.c parser.c scanner.c serial.c uploader.c vm.c
+SOURCE = chunk.c cmdLineFlags.c collection.c common.c compiler.c debug.c errorHandling.c memory.c nativeFunctions.c object.c parser.c scanner.c serial.c uploader.c vm.c
 OBJS = $(SOURCE:.c=.o) assets.o
 CODE_OBJS = $(SOURCE:.c=.o) main.o
 TARGET = arduint

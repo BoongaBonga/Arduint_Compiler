@@ -85,4 +85,10 @@ ObjFunction *newFunction(Object **objs) {
   return function;
 }
 
+ObjNative *newNative(VM *vm, NativeFn function) {
+  ObjNative *native = ALLOCATE_OBJ(&vm->objects, ObjNative, OBJ_NATIVE);
+  native->function = function;
+  return native;
+}
+
 #endif

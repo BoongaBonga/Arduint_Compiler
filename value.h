@@ -3,10 +3,7 @@
 
 #include <stdbool.h>
 
-#include "object.h"
-
 typedef struct Object Object;
-typedef enum ObjType ObjType;
 typedef struct ObjString ObjString;
 typedef struct Value Value;
 
@@ -25,9 +22,5 @@ struct Value {
     Object *object;
   } as;
 };
-
-static inline bool isObjType(Value value, ObjType objType) {
-  return value.type == VAL_OBJECT && value.as.object->type == objType;
-}
 
 #endif

@@ -13,6 +13,7 @@
 #include "compiler.h"
 #include "debug.h"
 #include "errorHandling.h"
+#include "nativeFunctions.h"
 #include "object.h"
 #include "parser.h"
 #include "serial.h"
@@ -135,6 +136,8 @@ void initVM(VM *vm) {
     vm->pinModes[p] = PINMODE_INPUT;
   }
 
+  defineAllNatives(vm);
+
   printf("Program running. Press ctrl+C to safely quit.\n\n");
 }
 
@@ -156,6 +159,15 @@ void freeVM(VM *vm) {
 void push(VM *vm, Value value) { *vm->stackTop++ = value; }
 Value pop(VM *vm) { return *(--vm->stackTop); }
 Value peek(VM *vm, int offset) { return *(vm->stackTop - 1 - offset); }
+
+void defineNative(VM *vm, const char *name, NativeFn function) {
+  push(vm, OBJECT_VAL(copyStringVal(&vm->objects, name, (int)strlen(name),
+                                    &vm->strings)));
+  push(vm, OBJECT_VAL(newNative(vm, function)));
+  tableSet(&vm->globals, AS_OBJ_STRING(vm->stack[0]), vm->stack[1]);
+  pop(vm);
+  pop(vm);
+}
 
 static bool call(VM *vm, ObjFunction *function, int argCount) {
   if (argCount != function->arity) {
@@ -181,8 +193,14 @@ static bool callValue(VM *vm, Value callee, int argCount) {
   if (callee.type == VAL_OBJECT) {
     switch (OBJ_TYPE(callee)) {
     case OBJ_FUNCTION: return call(vm, AS_OBJ_FUNCTION(callee), argCount);
-
-    default:           break; // Non-callable object type
+    case OBJ_NATIVE:   {
+      NativeFn native = AS_NATIVE(callee);
+      Value result = native(vm, argCount, vm->stackTop - argCount);
+      vm->stackTop -= argCount + 1;
+      push(vm, result);
+      return true;
+    }
+    default: break; // Non-callable object type
     }
   }
   runtimeError(vm, "Can only call functions and classes.");
@@ -508,6 +526,9 @@ static InterpretResult run(VM *vm) {
       vm->frameCount--;
       if (vm->frameCount == 0) {
         pop(vm); // Pop script
+        printf("\nProgram exited with code ");
+        printValue(&retVal);
+        printf("\n");
         return INTERPRET_OK;
       }
 

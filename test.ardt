@@ -1,6 +1,4 @@
-function set(){
-  setPin 13 to HIGH
-  print a
+loop {
+  print clock()
+  delay 1s
 }
-a = 10
-set()

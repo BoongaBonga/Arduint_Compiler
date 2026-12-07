@@ -159,6 +159,7 @@ void printObject(Object *object) {
   switch (object->type) {
   case OBJ_STRING:   printf("%s", ((ObjString *)object)->chars); break;
   case OBJ_FUNCTION: printFunction((ObjFunction *)object); break;
+  case OBJ_NATIVE:   printf("<native fn>"); break;
   }
 }
 
