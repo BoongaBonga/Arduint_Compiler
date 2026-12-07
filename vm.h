@@ -94,6 +94,6 @@ InterpretResult interpret(VM *vm, const char *source);
 void push(VM *vm, Value value);
 Value pop(VM *vm);
 
-void defineNative(VM *vm, const char *name, NativeFn function);
+void defineNative(VM *vm, const char *name, NativeFn function, int arity);
 
 #endif

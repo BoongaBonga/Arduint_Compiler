@@ -160,10 +160,10 @@ void push(VM *vm, Value value) { *vm->stackTop++ = value; }
 Value pop(VM *vm) { return *(--vm->stackTop); }
 Value peek(VM *vm, int offset) { return *(vm->stackTop - 1 - offset); }
 
-void defineNative(VM *vm, const char *name, NativeFn function) {
+void defineNative(VM *vm, const char *name, NativeFn function, int arity) {
   push(vm, OBJECT_VAL(copyStringVal(&vm->objects, name, (int)strlen(name),
                                     &vm->strings)));
-  push(vm, OBJECT_VAL(newNative(vm, function)));
+  push(vm, OBJECT_VAL(newNative(vm, function, arity)));
   tableSet(&vm->globals, AS_OBJ_STRING(vm->stack[0]), vm->stack[1]);
   pop(vm);
   pop(vm);
@@ -194,8 +194,16 @@ static bool callValue(VM *vm, Value callee, int argCount) {
     switch (OBJ_TYPE(callee)) {
     case OBJ_FUNCTION: return call(vm, AS_OBJ_FUNCTION(callee), argCount);
     case OBJ_NATIVE:   {
-      NativeFn native = AS_NATIVE(callee);
-      Value result = native(vm, argCount, vm->stackTop - argCount);
+      ObjNative *native = AS_OBJ_NATIVE(callee);
+
+      if (native->arity != argCount) {
+        runtimeError(vm, "Expected %d arguments but got %d.", native->arity,
+                     argCount);
+        return false;
+      }
+
+      NativeFn function = native->function;
+      Value result = function(vm, argCount, vm->stackTop - argCount);
       vm->stackTop -= argCount + 1;
       push(vm, result);
       return true;

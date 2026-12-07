@@ -23,6 +23,7 @@ typedef struct ObjString ObjString;
 #define AS_OBJ_STRING(value) ((ObjString *)AS_OBJ(value))
 #define AS_OBJ_FUNCTION(value) ((ObjFunction *)AS_OBJ(value))
 #define AS_NATIVE(value) (((ObjNative *)AS_OBJ(value))->function)
+#define AS_OBJ_NATIVE(value) ((ObjNative *)AS_OBJ(value))
 
 typedef enum ObjType {
   OBJ_STRING,
@@ -51,6 +52,7 @@ typedef Value (*NativeFn)(VM *vm, int argCount, Value *args);
 typedef struct {
   Object object;
   NativeFn function;
+  int arity;
 } ObjNative;
 
 struct ObjString {
@@ -61,7 +63,7 @@ struct ObjString {
 };
 
 ObjFunction *newFunction(Object **objs);
-ObjNative *newNative(VM *vm, NativeFn function);
+ObjNative *newNative(VM *vm, NativeFn function, int arity);
 
 /// @brief copies a string as a value, will be garbage-collected
 ObjString *copyStringVal(Object **objs, const char *chars, int length,
