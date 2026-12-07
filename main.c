@@ -108,7 +108,7 @@ static void setCmdFlags(int argc, char *argv[]) {
 }
 
 static void exitHandler() {
-  printf("Exiting...\n");
+  printf("Exiting...%s\n", AC_NORMAL);
   if (cmdFlags.path != NULL) free(source);
 }
 

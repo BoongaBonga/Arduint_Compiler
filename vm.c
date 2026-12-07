@@ -604,6 +604,7 @@ static InterpretResult run(VM *vm) {
     }
     case OP_PUSH_1: push(vm, NUMBER_VAL(1)); break;
     case OP_NULL:   push(vm, NULL_VAL); break;
+    case OP_CLONE:  push(vm, peek(vm, 0)); break;
     case OP_PRINT:  {
       Value val = pop(vm);
       printValue(&val);

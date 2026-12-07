@@ -17,6 +17,7 @@ typedef enum {
   OP_CONSTANT_16,   // Push a constant on the stack (u16)
   OP_PUSH_1,        // Pushes 1 on the stack
   OP_NULL,          // Pushes null on the stack
+  OP_CLONE,         // Duplicates the value on top of the stack
   OP_DEFINE_GLOBAL, // Define a global (constant index u8)
   OP_GET_GLOBAL,    // Push global val on stack (u8)
   OP_SET_GLOBAL,    // Set a global (u8)

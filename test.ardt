@@ -1,3 +1,23 @@
-str = prompt("Enter anything: ")
-if str > 5 then print "you win!"
-else print "you lose :("
+/*
+natives to add:
+clamp, map,
+number, string, boolean
+also add program compiling to bytecode so that u can save it
+change the ip of the vm to a register
+*/
+print clamp(13, 2, 10);
+print clamp(-5, 2, 10);
+
+print map(5, 0, 100, 20, 30);
+print map(8, 0, 10, 0, 200);
+
+
+x = round(random(0, 100));
+loop {
+  ans = prompt("Enter a number between 0 and 100: \n");
+  if(ans > x) then print "smaller";
+  else if(ans < x) then print "bigger";
+  else break;
+}
+print "correct!"
+prompt("")

@@ -497,11 +497,16 @@ static uint16_t parseVariable(Parser *parser) {
   return identifierConstant(parser, previous(parser));
 }
 
-static void markInitialised(Parser *parser) {
+static void markLocalInitialised(Parser *parser, uint16_t slot) {
   // Globals can be accessed without being initialised
   if (parser->currentCompiler->scopeDepth == 0) return;
-  parser->currentCompiler->locals[parser->currentCompiler->localCount - 1]
-      .depth = parser->currentCompiler->scopeDepth;
+  parser->currentCompiler->locals[slot].depth =
+      parser->currentCompiler->scopeDepth;
+}
+
+static void markInitialised(Parser *parser) {
+  markLocalInitialised(parser,
+                       (uint16_t)(parser->currentCompiler->localCount - 1));
 }
 
 static void defineVariable(Parser *parser, uint16_t global) {
@@ -598,12 +603,16 @@ static bool namedVariable(Parser *parser, Token *name, bool canAssign,
       tableSet(&parser->declaredGlobals, identifierName, NULL_VAL);
     }
 
-    expression(parser, canDeclareVar);
+    bool canPopExpr = expression(parser, canDeclareVar);
+    // Global definitions consume their value; preserve it for an enclosing
+    // assignment or expression statement.
+    if (setOperation == OP_DEFINE_GLOBAL || !canPopExpr)
+      emitOp(parser, OP_CLONE);
 
-    if (isLocalInitialization) markInitialised(parser);
+    if (isLocalInitialization) markLocalInitialised(parser, (uint16_t)arg);
     // Definitions consume the assigned value (locals keep it in their stack
-    // slot; globals are removed by OP_DEFINE_GLOBAL), so callers must not pop.
-    if (isLocalInitialization || setOperation == OP_DEFINE_GLOBAL)
+    // slot), so callers must not pop it.
+    if (isLocalInitialization)
       canPopResult = false;
     emitOps(parser, setOperation, (uint8_t)arg);
   } else if (canAssign && isAssignmentToken(peek(parser))) {
@@ -696,8 +705,38 @@ static void value(Parser *parser, Token *val) {
     break;
   }
   case TOKEN_STRING: {
-    value = OBJECT_VAL(copyStringVal(&parser->objects, val->start + 1,
-                                     val->length - 2, parser->stringPool));
+    ObjString *string = copyStringVal(&parser->objects, val->start + 1,
+                                      val->length - 2, parser->stringPool);
+
+    // Check for \n, \t, \r,...
+    for (char *c = string->chars; *c != '\0'; c++) {
+      if (*c == '\n') *c = ' ';
+      else if (*c == '\\') {
+        // Can't be something usefull
+        if (*(c + 1) == '\0') continue;
+        // Is something (mayb)
+        switch (*(c + 1)) {
+        case 'n': {
+          *c = '\n';
+          *(++c) = ' '; // Skip extra char
+          break;
+        }
+        case 'r': {
+          *c = ' ';
+          *(++c) = '\r';
+          break;
+        }
+        case '"': {
+          *c = ' ';
+          *(++c) = '\"';
+          break;
+        }
+        default: continue;
+        }
+      }
+    }
+
+    value = OBJECT_VAL(string);
     break;
   }
   default: {

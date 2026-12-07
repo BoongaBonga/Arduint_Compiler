@@ -1,7 +1,9 @@
 #ifndef ARDUINT_NATIVE_FUNCTIONS_C
 #define ARDUINT_NATIVE_FUNCTIONS_C
 
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
 #include "errorHandling.h"
@@ -18,10 +20,6 @@ static NativeRet clockNative(VM *vm, int argCount, Value *args) {
 }
 
 static NativeRet promptNative(VM *vm, int argCount, Value *args) {
-  if (argCount < 1) {
-    runtimeError(vm, "prompt() expects at least 1 argument.");
-    return RET_NATIVE_ERROR;
-  }
   Value arg = convertValue(vm, args[0], CONV_STRING);
   if (arg.type == VAL_NULL) {
     runtimeError(vm, "Cannot prompt the user with this prompt.");
@@ -32,22 +30,14 @@ static NativeRet promptNative(VM *vm, int argCount, Value *args) {
   printf("%s", question->chars);
   fflush(stdout);
   char response[1024];
-  if (scanf(" %1023[^\n]", response) != 1) {
-    // Clear the newline left in the input buffer
-    int c;
-    while ((c = getchar()) != '\n' && c != EOF);
+  if (fgets(response, sizeof(response), stdin) == NULL) {
     runtimeError(vm, "Failed to read input or input was EOF.");
     return RET_NATIVE_ERROR;
   }
-  // Remove trailing newline if present
   size_t len = strlen(response);
   if (len > 0 && response[len - 1] == '\n') {
     response[len - 1] = '\0';
     len--;
-  }
-  // Handle empty input
-  if (len == 0) {
-    return RET_NATIVE_OK(NULL_VAL);
   }
 
   Value returnValue =
@@ -55,9 +45,97 @@ static NativeRet promptNative(VM *vm, int argCount, Value *args) {
   return RET_NATIVE_OK(returnValue);
 }
 
+static NativeRet floorNative(VM *vm, int argCount, Value *args) {
+  Value arg = convertValue(vm, args[0], CONV_NUMBER);
+  if (arg.type == VAL_NULL) {
+    runtimeError(vm, "Can only floor numbers.");
+    return RET_NATIVE_ERROR;
+  }
+  return RET_NATIVE_OK(NUMBER_VAL((double)(int)arg.as.number));
+}
+static NativeRet roundNative(VM *vm, int argCount, Value *args) {
+  Value arg = convertValue(vm, args[0], CONV_NUMBER);
+  if (arg.type == VAL_NULL) {
+    runtimeError(vm, "Can only round numbers.");
+    return RET_NATIVE_ERROR;
+  }
+  return RET_NATIVE_OK(NUMBER_VAL(round(arg.as.number)));
+}
+static NativeRet clampNative(VM *vm, int argCount, Value *args) {
+  Value value = convertValue(vm, args[0], CONV_NUMBER);
+  Value lower = convertValue(vm, args[1], CONV_NUMBER);
+  Value upper = convertValue(vm, args[2], CONV_NUMBER);
+  if (value.type == VAL_NULL || lower.type == VAL_NULL ||
+      upper.type == VAL_NULL) {
+    runtimeError(vm, "Can only clamp numbers.");
+    return RET_NATIVE_ERROR;
+  }
+
+  double valueN = value.as.number;
+  if (valueN < lower.as.number) return RET_NATIVE_OK(lower);
+  if (valueN > upper.as.number) return RET_NATIVE_OK(upper);
+  return RET_NATIVE_OK(value);
+}
+static NativeRet mapNative(VM *vm, int argCount, Value *args) {
+  Value value = convertValue(vm, args[0], CONV_NUMBER);
+  Value lower0 = convertValue(vm, args[1], CONV_NUMBER);
+  Value upper0 = convertValue(vm, args[2], CONV_NUMBER);
+  Value lower1 = convertValue(vm, args[3], CONV_NUMBER);
+  Value upper1 = convertValue(vm, args[4], CONV_NUMBER);
+  if (value.type == VAL_NULL || lower0.type == VAL_NULL ||
+      upper0.type == VAL_NULL || lower1.type == VAL_NULL ||
+      upper1.type == VAL_NULL) {
+    runtimeError(vm, "Can only map numbers.");
+    return RET_NATIVE_ERROR;
+  }
+  if (upper0.as.number == lower0.as.number) {
+    runtimeError(
+        vm,
+        "Please enter a valid range. At least one digit must be different.");
+    return RET_NATIVE_ERROR;
+  }
+
+  double fraction = value.as.number / (upper0.as.number - lower0.as.number);
+  double mapped =
+      lower1.as.number + fraction * (upper1.as.number - lower1.as.number);
+  return RET_NATIVE_OK(NUMBER_VAL(mapped));
+}
+
+static unsigned int makeSeed(void) {
+  uint64_t seed = (uint64_t)time(NULL);
+  seed = (seed << 32) ^ (uint64_t)clock();
+  seed ^= (uint64_t)(uintptr_t)&seed;
+
+  seed = (seed ^ (seed >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  seed = (seed ^ (seed >> 27)) * 0x94d049bb133111ebULL;
+  seed ^= (seed >> 31);
+  return (unsigned int)seed;
+}
+
+static NativeRet randomNative(VM *vm, int argCount, Value *args) {
+  Value lower = convertValue(vm, args[0], CONV_NUMBER);
+  Value upper = convertValue(vm, args[1], CONV_NUMBER);
+  if (lower.type == VAL_NULL || upper.type == VAL_NULL) {
+    runtimeError(vm, "Please enter a lower- and an upper bound number for the "
+                     "random number.");
+    return RET_NATIVE_ERROR;
+  }
+
+  double fraction = (double)rand() / ((double)RAND_MAX + 1.0);
+  double randomDouble =
+      lower.as.number + (upper.as.number - lower.as.number) * fraction;
+  return RET_NATIVE_OK(NUMBER_VAL(randomDouble));
+}
+
 void defineAllNatives(VM *vm) {
+  srand(makeSeed());
   defineNative(vm, "clock", clockNative, 0);
   defineNative(vm, "prompt", promptNative, 1);
+  defineNative(vm, "floor", floorNative, 1);
+  defineNative(vm, "round", roundNative, 1);
+  defineNative(vm, "clamp", clampNative, 3);
+  defineNative(vm, "map", mapNative, 5);
+  defineNative(vm, "random", randomNative, 2);
 }
 
 #endif
