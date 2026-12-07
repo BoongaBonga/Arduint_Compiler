@@ -1,2 +1,3 @@
 str = prompt("Enter anything: ")
-print "You entered: " + str
+if str > 5 then print "you win!"
+else print "you lose :("
