@@ -78,6 +78,7 @@ static ValueType convToValueType(ConversionType type) {
   case CONV_BOOL:     return VAL_BOOL;
   case CONV_NUMBER:   return VAL_NUMBER;
   case CONV_FUNCTION:
+  case CONV_NATIVE:
   case CONV_STRING:   return VAL_OBJECT;
   default:            return VAL_NULL;
   }
@@ -95,6 +96,7 @@ static ConversionType objToConvType(ObjType type) {
   switch (type) {
   case OBJ_STRING:   return CONV_STRING;
   case OBJ_FUNCTION: return CONV_FUNCTION;
+  case OBJ_NATIVE:   return CONV_NATIVE;
   default:           return CONV_ERROR;
   }
 }
@@ -247,6 +249,7 @@ static bool canConvert(Value value, ConversionType desiredType) {
     return (desiredType == CONV_BOOL || desiredType == CONV_STRING);
   case VAL_OBJECT: {
     switch (value.as.object->type) {
+    case OBJ_NATIVE:
     case OBJ_FUNCTION: return desiredType == CONV_STRING;
     case OBJ_STRING:   {
       if (desiredType == CONV_NUMBER) {
@@ -302,10 +305,18 @@ Value convertValue(VM *vm, Value value, ConversionType desiredType) {
   case VAL_OBJECT: {
     // Try converting function to string
     if (!IS_STRING(value)) {
-      if (!IS_FUNCTION(value) || desiredType != CONV_STRING) break;
-      ObjString *functionName = AS_OBJ_FUNCTION(value)->name;
-      return OBJECT_VAL(copyStringVal(&vm->objects, functionName->chars,
-                                      functionName->length, &vm->strings));
+      if (desiredType != CONV_STRING) break;
+      switch (value.as.object->type) {
+      case OBJ_FUNCTION: {
+        ObjString *functionName = AS_OBJ_FUNCTION(value)->name;
+        return OBJECT_VAL(copyStringVal(&vm->objects, functionName->chars,
+                                        functionName->length, &vm->strings));
+      }
+      case OBJ_NATIVE: {
+        return OBJECT_VAL(
+            copyStringVal(&vm->objects, "<native fn>", 11, &vm->strings));
+      }
+      }
     }
 
     // Convert string
@@ -537,7 +548,7 @@ static InterpretResult run(VM *vm) {
       vm->frameCount--;
       if (vm->frameCount == 0) {
         pop(vm); // Pop script
-        printf("\nProgram exited with code ");
+        if (!IS_TERMINAL_MODE) printf("\nProgram exited with code ");
         printValue(&retVal);
         printf("\n");
         return INTERPRET_OK;

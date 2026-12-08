@@ -22,6 +22,7 @@ typedef enum {
   CONV_NUMBER,
   CONV_STRING,
   CONV_FUNCTION,
+  CONV_NATIVE,
   CONV_ERROR,
 } ConversionType;
 

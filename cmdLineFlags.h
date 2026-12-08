@@ -3,6 +3,8 @@
 
 #include <stdbool.h>
 
+#define IS_TERMINAL_MODE (cmdFlags.path == NULL)
+
 typedef enum { MODE_UNSET, MODE_RUN, MODE_LEX } ProgramMode;
 
 typedef struct {

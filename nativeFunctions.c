@@ -171,6 +171,17 @@ static NativeRet booleanNative(VM *vm, int argCount, Value *args) {
   return RET_NATIVE_OK(value);
 }
 
+static NativeRet errorNative(VM *vm, int argCount, Value *args) {
+  Value errorMsg = convertValue(vm, args[0], CONV_STRING);
+  if (errorMsg.type != VAL_OBJECT || errorMsg.as.object->type != OBJ_STRING) {
+    runtimeError(vm, "Error message must be a string.");
+    return RET_NATIVE_ERROR;
+  }
+  ObjString *msg = AS_OBJ_STRING(errorMsg);
+  runtimeError(vm, msg->chars);
+  return RET_NATIVE_ERROR;
+}
+
 void defineAllNatives(VM *vm) {
   srand(makeSeed());
   defineNative(vm, "clock", clockNative, 0);
@@ -185,6 +196,7 @@ void defineAllNatives(VM *vm) {
   defineNative(vm, "number", numberNative, 1);
   defineNative(vm, "string", stringNative, 1);
   defineNative(vm, "boolean", booleanNative, 1);
+  defineNative(vm, "error", errorNative, 1);
 }
 
 #endif

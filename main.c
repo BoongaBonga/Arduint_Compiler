@@ -109,7 +109,7 @@ static void setCmdFlags(int argc, char *argv[]) {
 
 static void exitHandler() {
   printf("Exiting...%s\n", AC_NORMAL);
-  if (cmdFlags.path != NULL) free(source);
+  if (!IS_TERMINAL_MODE) free(source);
 }
 
 static void runFromFile() {
@@ -162,7 +162,7 @@ int main(int argc, char *argv[]) {
   }
 
   // Try running program
-  if (cmdFlags.path == NULL) runREPL();
+  if (IS_TERMINAL_MODE) runREPL();
   else
     runFromFile();
 

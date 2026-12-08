@@ -4,7 +4,6 @@ number, string, boolean, error
 also add program compiling to bytecode so that u can save it
 change the ip of the vm to a register
 */
-
 start = clock()
 i = 0
 loop {
