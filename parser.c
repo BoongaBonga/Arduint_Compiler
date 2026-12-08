@@ -612,8 +612,7 @@ static bool namedVariable(Parser *parser, Token *name, bool canAssign,
     if (isLocalInitialization) markLocalInitialised(parser, (uint16_t)arg);
     // Definitions consume the assigned value (locals keep it in their stack
     // slot), so callers must not pop it.
-    if (isLocalInitialization)
-      canPopResult = false;
+    if (isLocalInitialization) canPopResult = false;
     emitOps(parser, setOperation, (uint8_t)arg);
   } else if (canAssign && isAssignmentToken(peek(parser))) {
     // SETTING WITH 'x=' ------------------------------------
@@ -640,7 +639,7 @@ static bool namedVariable(Parser *parser, Token *name, bool canAssign,
     // Get var -> add 1 -> set var
     TokenKind op = peek(parser)->type;
     emitOps(parser, getOperation, (uint8_t)arg);
-    emitOps(parser, getOperation, (uint8_t)arg);
+    emitOp(parser, OP_CLONE);
     emitOps(parser, OP_PUSH_1, getOp(op, PREFIX));
     emitOps(parser, setOperation, (uint8_t)arg);
     emitOp(parser, OP_POP);

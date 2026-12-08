@@ -166,7 +166,7 @@ void printObject(Object *object) {
 void printValue(Value *value) {
   switch (value->type) {
   case VAL_NULL:   printf("NULL"); break;
-  case VAL_NUMBER: printf("%lf", value->as.number); break;
+  case VAL_NUMBER: printf("%g", value->as.number); break;
   case VAL_OBJECT: printObject(value->as.object); break;
   case VAL_BOOL:   printf("%s", value->as.boolean ? "true" : "false"); break;
   default:         printf("ErrorVal"); break;

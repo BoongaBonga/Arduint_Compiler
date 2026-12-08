@@ -1,23 +1,15 @@
 /*
 natives to add:
-clamp, map,
-number, string, boolean
+number, string, boolean, error
 also add program compiling to bytecode so that u can save it
 change the ip of the vm to a register
 */
-print clamp(13, 2, 10);
-print clamp(-5, 2, 10);
 
-print map(5, 0, 100, 20, 30);
-print map(8, 0, 10, 0, 200);
-
-
-x = round(random(0, 100));
+start = clock()
+i = 0
 loop {
-  ans = prompt("Enter a number between 0 and 100: \n");
-  if(ans > x) then print "smaller";
-  else if(ans < x) then print "bigger";
-  else break;
+  map(5, 0, 10, 365, 700);
+  i++
+  if clock() - start > 1 then break;
 }
-print "correct!"
-prompt("")
+print i
