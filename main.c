@@ -147,7 +147,7 @@ static void runREPL() {
 int main(int argc, char *argv[]) {
   // Expect at least one argument, source.ardi and at most source, -ds and -dp
   if (argc < 2) {
-    defaultError("Too little arguments. Please include [source].ardi and the "
+    defaultError("Too little arguments. Please include the "
                  "compiler mode.");
     return -1;
   }

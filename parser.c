@@ -90,13 +90,12 @@ static Token *peekBehind(Parser *parser, int offset) {
   if (parser->currentIndex - offset < 0) return NULL;
   return vecGet(parser->tokens, parser->currentIndex - offset);
 }
+
+// FIXME: This is broken. it checks the bytecode and returns a token :/
 static Token *peekAhead(Parser *parser, int offset) {
   if (parser->currentIndex + offset > currentChunk(parser)->byteCode.count)
     return NULL;
   Token *tok = vecGet(parser->tokens, parser->currentIndex - offset);
-  printf("\n");
-  printToken(tok);
-  printf(": hi\n");
   return tok;
 }
 
@@ -1317,9 +1316,10 @@ static void forStatement(Parser *parser) {
 
   Token *forToken = next(parser);
   skipWhiteSpace(parser);
-  bool hasParentheses = match(parser, TOKEN_LEFT_ROUND_BRACKET);
+  consume(parser, TOKEN_LEFT_ROUND_BRACKET, peek(parser),
+          "Expect a '(' after 'for'.");
 
-  // Initialiser // if (<-here
+  // Initialiser // for (<-here
   skipWhiteSpace(parser);
   if (match(parser, TOKEN_POINT_COMMA)) {
     // No initialiser
@@ -1334,7 +1334,7 @@ static void forStatement(Parser *parser) {
 
   skipWhiteSpace(parser);
 
-  // Loop condition // if ( a = 0 ; <-here
+  // Loop condition // for ( a = 0 ; <-here
   int loopStart = currentChunk(parser)->byteCode.count;
 
   int exitJump = -1;
@@ -1352,9 +1352,9 @@ static void forStatement(Parser *parser) {
     if (canPopIncrementExpr) emitOp(parser, OP_POP); // Condition.
   }
 
-  // Increment // if ( a = 0; a < 10 ; <-here
+  // Increment // for ( a = 0; a < 10 ; <-here
   skipWhiteSpace(parser);
-  if (!match(parser, TOKEN_POINT_COMMA)) {
+  if (!match(parser, TOKEN_RIGHT_ROUND_BRACKET)) {
     int bodyJump = emitJump(parser, OP_JUMP);
     int incrementStart = currentChunk(parser)->byteCode.count;
 

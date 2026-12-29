@@ -4,11 +4,7 @@ number, string, boolean, error
 also add program compiling to bytecode so that u can save it
 change the ip of the vm to a register
 */
-start = clock()
-i = 0
-loop {
-  map(5, 0, 10, 365, 700);
-  i++
-  if clock() - start > 1 then break;
-}
-print i
+i = High
+function cycle(){i = !i; setPin 13 to i; delay dt ms;}
+dt = 500
+for(j=0; j<10; j++) {cycle();}
